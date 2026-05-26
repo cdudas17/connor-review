@@ -341,6 +341,13 @@ export function App() {
             >
               ⚰️ Sidekiq Morgue (team:platform)
             </a>
+            <a
+              href="https://app.datadoghq.com/dashboard/abc-123-xyz"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              🚨 Alert frequency (Datadog)
+            </a>
           </p>
           {!oncallPRs.hasLoaded ? (
             <div className="oncall-empty">
