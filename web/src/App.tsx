@@ -334,6 +334,13 @@ export function App() {
             >
               📥 Incoming TPOs (Jira)
             </a>
+            <a
+              href="https://example.com/sidekiq/morgue"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ⚰️ Sidekiq Morgue (team:platform)
+            </a>
           </p>
           {!oncallPRs.hasLoaded ? (
             <div className="oncall-empty">
