@@ -326,6 +326,13 @@ export function App() {
             >
               📊 Team SLOs (Datadog)
             </a>
+            <a
+              href="https://yourorg.atlassian.net/jira/boards/1"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              📥 Incoming TPOs (Jira)
+            </a>
           </p>
           {!oncallPRs.hasLoaded ? (
             <div className="oncall-empty">
