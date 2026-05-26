@@ -318,6 +318,15 @@ export function App() {
       )}
       {tab === 'oncall' && (
         <>
+          <p className="oncall-external-links">
+            <a
+              href="https://app.datadoghq.com/dashboard/abc-123-xyz"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              📊 Team SLOs (Datadog)
+            </a>
+          </p>
           {!oncallPRs.hasLoaded ? (
             <div className="oncall-empty">
               <p>Pull all open, non-draft, non-approved PRs labeled <code>team-alerts</code>.</p>
