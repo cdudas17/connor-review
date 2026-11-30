@@ -176,7 +176,7 @@ export function WorkerActivity({ id }: { id: string }) {
       <div className="worker-log" ref={logRef}>
         {blocks.length === 0 && <p className="worker-muted">{running ? 'No output yet…' : 'No activity recorded.'}</p>}
         {blocks.map((b) => b.kind === 'text'
-          ? <AITurnBody key={b.seq} turn={{ id: String(b.seq), role: 'ai', body: b.text, ts: 0, status: running ? 'streaming' : undefined }} />
+          ? <AITurnBody key={b.seq} turn={{ id: String(b.seq), role: 'ai', body: b.text, ts: 0 }} />
           : (
             <ul key={b.seq} className="worker-tools">
               {b.tools.map((t, i) => <li key={i}><code>{t.name}</code> <span className="worker-summary" title={t.summary}>{t.summary}</span></li>)}

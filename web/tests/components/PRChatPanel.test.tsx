@@ -93,6 +93,14 @@ describe('PRChatPanel', () => {
     expect(p.onSend).not.toHaveBeenCalled();
   });
 
+  it('shows Still working… under partial text while the turn streams, and drops it once settled', () => {
+    const p = props({ chat: mkChat([user('1', 'q'), ai('2', 'Resumed the agent, waiting on it.', { status: 'streaming' })]) });
+    const { rerender } = render(<PRChatPanel {...p} />);
+    expect(screen.getByText('Still working…')).toBeInTheDocument();
+    rerender(<PRChatPanel {...p} chat={mkChat([user('1', 'q'), ai('2', 'Confirmed.')])} />);
+    expect(screen.queryByText('Still working…')).toBeNull();
+  });
+
   it('final body renders immediately once streaming stops; streaming updates are throttled', () => {
     vi.useFakeTimers();
     try {

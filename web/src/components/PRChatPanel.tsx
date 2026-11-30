@@ -121,6 +121,12 @@ export function AITurnBody({ turn }: { turn: ChatTurn }) {
       ) : html ? (
         <div className="markdown-body pr-chat-turn-body" dangerouslySetInnerHTML={{ __html: html }} />
       ) : null}
+      {streaming && turn.body && (
+        <div className="pr-chat-turn-loading pr-chat-turn-working">
+          <span className="loading-spinner" aria-hidden="true" />
+          <span>Still working…</span>
+        </div>
+      )}
     </>
   );
 }
