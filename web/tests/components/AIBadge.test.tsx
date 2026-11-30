@@ -26,4 +26,13 @@ describe('AIBadge', () => {
     expect(container.querySelector('.claude-badge-error')).not.toBeNull();
     expect(screen.getByLabelText(/claude request failed/i).textContent).toContain('!');
   });
+
+  it('AIBadge renders unread state', () => {
+    const { container } = render(<AIBadge state={{ kind: 'unread' }} />);
+    const badge = screen.getByLabelText('New AI reply');
+    expect(badge).toHaveClass('claude-badge', 'claude-badge-unread');
+    expect(badge).toHaveAttribute('data-tooltip', 'New AI reply');
+    expect(badge.textContent).toContain('✦');
+    expect(container.querySelector('.claude-badge-dot')).not.toBeNull();
+  });
 });

@@ -26,7 +26,7 @@ export const APP_CONFIG: Partial<AppConfig> = {
   myPRsAuthor: 'your-gh-username',
 
   // Scope the floating "My open issues" panel to a single GitHub org / user
-  // (e.g. 'Acme'). Leave empty to include every issue gh can see.
+  // (e.g. 'acme'). Leave empty to include every issue gh can see.
   myIssuesOwner: '',
 
   // Repos managed by Trunk's merge bot rather than GitHub auto-merge. For
@@ -37,7 +37,7 @@ export const APP_CONFIG: Partial<AppConfig> = {
   // Optional Google Calendar iframe embed URL. When set, the Calendar tab
   // gains an Agenda / Embed toggle — Embed mode drops the gcalcli-driven
   // agenda in favour of an iframe pointed at this URL. Useful when your
-  // org's gcalcli OAuth is unreliable (Acme IT restricts cross-account
+  // org's gcalcli OAuth is unreliable (some IT setups restrict cross-account
   // calendar sharing, tokens expire, etc.) and it's easier to just log in
   // to google.com in the same browser.
   //
@@ -64,6 +64,15 @@ export const APP_CONFIG: Partial<AppConfig> = {
   // use this convention.
   markReadyAddLabels: [],     // e.g. ['Ready for merging']
   markReadyRemoveLabels: [],  // e.g. ['Needs initial human review']
+
+  // Fresh-eyes eye-icon: per-row button that adds a label to trigger your
+  // team's automated reviewer. Leave `freshEyesLabel` empty to hide the icon
+  // entirely; otherwise list the short repo names where the label exists in
+  // `freshEyesRepos`. Example:
+  //   freshEyesLabel: 'automated-review',
+  //   freshEyesRepos: ['monorepo', 'web'],
+  freshEyesLabel: '',
+  freshEyesRepos: [],
 
   // Auto-apply labels when you leave visible feedback on a PR by a specific user.
   // Keys are GitHub logins; values are label names. Fires after Comment / Approve /

@@ -37,6 +37,8 @@ export interface IssueDetail {
   createdAt: string;
   updatedAt: string;
   url: string;
+  bodyMarkdown: string;
+  parent: { owner: string; repo: string; number: number } | null;
   comments: IssueComment[];
 }
 

@@ -55,7 +55,7 @@ export async function registerIssuesRoutes(app: FastifyInstance) {
       const scope = req.query.scope ?? 'either';
       const limit = Math.min(Math.max(parseInt(req.query.limit ?? '50', 10) || 50, 1), 200);
       // Optional org/user filter so the My open issues widget can scope to a
-      // single GitHub owner (e.g. `Acme`). Trim to be defensive against
+      // single GitHub owner (e.g. `your-org`). Trim to be defensive against
       // accidental whitespace; empty / undefined means "no filter".
       const owner = (req.query.owner ?? '').trim();
       // Cache hit — return immediately. Each `gh search issues` is multi-
@@ -160,7 +160,9 @@ export async function registerIssuesRoutes(app: FastifyInstance) {
                 id: string;
                 number: number;
                 title: string;
+                body?: string;
                 bodyHTML: string;
+                parent?: { number: number; repository: { name: string; owner: { login: string } } } | null;
                 state: 'OPEN' | 'CLOSED';
                 author?: { login?: string; avatarUrl?: string };
                 assignees?: { nodes?: Array<{ login?: string; avatarUrl?: string; url?: string }> };
@@ -189,6 +191,10 @@ export async function registerIssuesRoutes(app: FastifyInstance) {
           number: issue.number,
           title: issue.title,
           bodyHtml: issue.bodyHTML ?? '',
+          bodyMarkdown: issue.body ?? '',
+          parent: issue.parent
+            ? { owner: issue.parent.repository.owner.login, repo: issue.parent.repository.name, number: issue.parent.number }
+            : null,
           state: (issue.state === 'OPEN' ? 'open' : 'closed') as 'open' | 'closed',
           authorLogin: issue.author?.login ?? null,
           authorAvatarUrl: issue.author?.avatarUrl ?? null,

@@ -7,6 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      // Work jobs and issue drafts go to the work runner (server/src/runner.ts) so hub restarts don't kill jobs.
+      '^/api/(work-jobs|issues/[^/]+/[^/]+/[^/]+/(work|draft))(/|\\?|$)': 'http://localhost:5175',
       '/api': 'http://localhost:5174',
     },
   },

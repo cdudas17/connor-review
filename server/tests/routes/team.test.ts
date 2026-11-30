@@ -16,12 +16,12 @@ import { ghExec } from '../../src/lib/ghExec.js';
 import { __resetTeamRouteCaches } from '../../src/routes/team.js';
 const mocked = ghExec as unknown as ReturnType<typeof vi.fn>;
 
-const TEAM_YML = `name: Team
+const TEAM_YML = `name: Platform
 github:
   members:
     - alice
     - bob
-    - cdudas17
+    - octocat
 `;
 
 const SEARCH_RESPONSE = JSON.stringify({
@@ -31,35 +31,35 @@ const SEARCH_RESPONSE = JSON.stringify({
         // Open PR by alice — should be included
         {
           id: 'PR_1', number: 100, title: 'Refactor alice', url: 'https://github.com/acme/monorepo/pull/100',
-          author: { login: 'alice' }, repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+          author: { login: 'alice' }, repository: { owner: { login: 'acme' }, name: 'monorepo' },
           isDraft: false, state: 'OPEN', merged: false, reviewDecision: 'REVIEW_REQUIRED',
           baseRefName: 'main', headRefName: 'alice/r1', headRefOid: 'sha-100', updatedAt: '2026-05-19T00:00:00Z',
         },
         // Approved PR — should be filtered out
         {
           id: 'PR_2', number: 101, title: 'Approved already', url: 'x',
-          author: { login: 'bob' }, repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+          author: { login: 'bob' }, repository: { owner: { login: 'acme' }, name: 'monorepo' },
           isDraft: false, state: 'OPEN', merged: false, reviewDecision: 'APPROVED',
           baseRefName: 'main', headRefName: 'bob/r', headRefOid: 's', updatedAt: 'x',
         },
         // Draft PR — should be filtered out
         {
           id: 'PR_3', number: 102, title: 'Draft', url: 'x',
-          author: { login: 'cdudas17' }, repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+          author: { login: 'octocat' }, repository: { owner: { login: 'acme' }, name: 'monorepo' },
           isDraft: true, state: 'OPEN', merged: false, reviewDecision: 'REVIEW_REQUIRED',
           baseRefName: 'main', headRefName: 'd', headRefOid: 's', updatedAt: 'x',
         },
         // Merged PR — should be filtered out
         {
           id: 'PR_4', number: 103, title: 'Merged', url: 'x',
-          author: { login: 'alice' }, repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+          author: { login: 'alice' }, repository: { owner: { login: 'acme' }, name: 'monorepo' },
           isDraft: false, state: 'MERGED', merged: true, reviewDecision: 'APPROVED',
           baseRefName: 'main', headRefName: 'm', headRefOid: 's', updatedAt: 'x',
         },
         // Changes-requested PR — should be included (needs re-review)
         {
           id: 'PR_5', number: 104, title: 'Needs changes', url: 'https://github.com/acme/monorepo/pull/104',
-          author: { login: 'cdudas17' }, repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+          author: { login: 'octocat' }, repository: { owner: { login: 'acme' }, name: 'monorepo' },
           isDraft: false, state: 'OPEN', merged: false, reviewDecision: 'CHANGES_REQUESTED',
           baseRefName: 'main', headRefName: 'c/fix', headRefOid: 'sha-104', updatedAt: '2026-05-19T00:00:00Z',
         },
@@ -88,12 +88,12 @@ describe('team routes', () => {
     // second call → graphql search
     mocked.mockResolvedValueOnce(SEARCH_RESPONSE);
     const app = await buildServer();
-    const res = await app.inject({ url: '/api/team/prs?repo=acme/monorepo&path=config/teams/platform/team.yml' });
+    const res = await app.inject({ url: '/api/team/prs?repo=acme/monorepo&path=config/teams/your-team/team.yml' });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.members).toEqual(['alice', 'bob', 'cdudas17']);
+    expect(body.members).toEqual(['alice', 'bob', 'octocat']);
     expect(body.prs.map((p: { number: number }) => p.number).sort()).toEqual([100, 104]);
-    expect(body.prs[0].owner).toBe('Acme');
+    expect(body.prs[0].owner).toBe('acme');
     expect(body.prs[0].repo).toBe('monorepo');
 
     // verify the search query included all the authors
@@ -101,7 +101,7 @@ describe('team routes', () => {
     const searchBody = JSON.parse(searchCall.input!);
     expect(searchBody.variables.q).toContain('author:alice');
     expect(searchBody.variables.q).toContain('author:bob');
-    expect(searchBody.variables.q).toContain('author:cdudas17');
+    expect(searchBody.variables.q).toContain('author:octocat');
     expect(searchBody.variables.q).toContain('is:pr');
     expect(searchBody.variables.q).toContain('is:open');
     expect(searchBody.variables.q).toContain('draft:false');
@@ -118,7 +118,7 @@ describe('team routes', () => {
           pageInfo: { hasNextPage: true, endCursor: 'CURSOR_AAA' },
           nodes: [
             { id: 'PR_A', number: 200, title: 'page1', url: 'u', author: { login: 'alice' },
-              repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+              repository: { owner: { login: 'acme' }, name: 'monorepo' },
               isDraft: false, state: 'OPEN', merged: false, reviewDecision: 'REVIEW_REQUIRED',
               baseRefName: 'main', headRefName: 'b', headRefOid: 's1', updatedAt: 'x' },
           ],
@@ -132,7 +132,7 @@ describe('team routes', () => {
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [
             { id: 'PR_B', number: 345306, title: 'older PR past row 100', url: 'u', author: { login: 'isab3l' },
-              repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+              repository: { owner: { login: 'acme' }, name: 'monorepo' },
               isDraft: false, state: 'OPEN', merged: false, reviewDecision: 'REVIEW_REQUIRED',
               baseRefName: 'main', headRefName: 'b', headRefOid: 's2', updatedAt: 'x' },
           ],
@@ -140,7 +140,7 @@ describe('team routes', () => {
       },
     }));
     const app = await buildServer();
-    const res = await app.inject({ url: '/api/team/prs?repo=acme/monorepo&path=config/teams/platform/team.yml' });
+    const res = await app.inject({ url: '/api/team/prs?repo=acme/monorepo&path=config/teams/your-team/team.yml' });
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.prs.map((p: { number: number }) => p.number).sort()).toEqual([200, 345306]);
@@ -199,22 +199,22 @@ describe('team routes', () => {
             nodes: [
               // open draft → KEEP
               { id: 'p1', number: 1, title: 'draft', url: 'u', author: { login: 'a' },
-                repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+                repository: { owner: { login: 'acme' }, name: 'monorepo' },
                 isDraft: true, state: 'OPEN', merged: false, reviewDecision: 'REVIEW_REQUIRED',
                 baseRefName: 'main', headRefName: 'b', headRefOid: 's1', createdAt: 'x', updatedAt: 'y' },
               // open ready → KEEP
               { id: 'p2', number: 2, title: 'ready', url: 'u', author: { login: 'a' },
-                repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+                repository: { owner: { login: 'acme' }, name: 'monorepo' },
                 isDraft: false, state: 'OPEN', merged: false, reviewDecision: 'REVIEW_REQUIRED',
                 baseRefName: 'main', headRefName: 'b', headRefOid: 's2', createdAt: 'x', updatedAt: 'y' },
               // approved → DROP
               { id: 'p3', number: 3, title: 'approved', url: 'u', author: { login: 'a' },
-                repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+                repository: { owner: { login: 'acme' }, name: 'monorepo' },
                 isDraft: false, state: 'OPEN', merged: false, reviewDecision: 'APPROVED',
                 baseRefName: 'main', headRefName: 'b', headRefOid: 's3', createdAt: 'x', updatedAt: 'y' },
               // merged → DROP
               { id: 'p4', number: 4, title: 'merged', url: 'u', author: { login: 'a' },
-                repository: { owner: { login: 'Acme' }, name: 'monorepo' },
+                repository: { owner: { login: 'acme' }, name: 'monorepo' },
                 isDraft: false, state: 'MERGED', merged: true, reviewDecision: 'APPROVED',
                 baseRefName: 'main', headRefName: 'b', headRefOid: 's4', createdAt: 'x', updatedAt: 'y' },
             ],

@@ -45,6 +45,14 @@ describe('ghExec — error classification', () => {
     expect(out).toBe('hello\n');
   });
 
+  it('carries stdout on the error so callers can recover partial GraphQL data', async () => {
+    mockExecFile('{"data":{"r0":null}}', 'gh: Could not resolve to a PullRequest', 1);
+    await expect(ghExec(['api', 'graphql', '-f', 'query=x'])).rejects.toMatchObject({
+      name: 'GhCliError',
+      stdout: '{"data":{"r0":null}}',
+    });
+  });
+
   it('throws GhCliError tagged AUTH_REQUIRED when stderr mentions gh auth login', async () => {
     mockExecFile('', 'error: gh auth login required', 1);
     await expect(ghExec(['api', 'user'])).rejects.toMatchObject({

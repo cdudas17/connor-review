@@ -8,7 +8,7 @@ describe('maybeAutoLabelOnReview', () => {
   const originalRules = APP_CONFIG.autoLabelOnReview;
   beforeEach(() => {
     (APP_CONFIG as { autoLabelOnReview: Record<string, string[]> }).autoLabelOnReview = {
-      newtonry: ['Comments left by reviewer'],
+      octocat: ['Comments left by reviewer'],
       someone_else: ['Multiple', 'Labels'],
     };
   });
@@ -24,7 +24,7 @@ describe('maybeAutoLabelOnReview', () => {
         return HttpResponse.json({ ok: true, mode: 'replace' });
       }),
     );
-    await maybeAutoLabelOnReview({ owner: 'Acme', repo: 'monorepo', number: 1 }, 'newtonry');
+    await maybeAutoLabelOnReview({ owner: 'acme', repo: 'monorepo', number: 1 }, 'octocat');
     expect(captured).not.toBeNull();
     expect(captured!.labels).toEqual(['Comments left by reviewer']);
     // Replace mode (= GitHub PUT under the hood) is critical — without it,
@@ -37,7 +37,7 @@ describe('maybeAutoLabelOnReview', () => {
     server.use(
       http.post('/api/pulls/:o/:r/:n/labels', () => { hit = true; return HttpResponse.json({ ok: true }); }),
     );
-    await maybeAutoLabelOnReview({ owner: 'Acme', repo: 'monorepo', number: 1 }, 'someone_unconfigured');
+    await maybeAutoLabelOnReview({ owner: 'acme', repo: 'monorepo', number: 1 }, 'someone_unconfigured');
     expect(hit).toBe(false);
   });
 
@@ -46,8 +46,8 @@ describe('maybeAutoLabelOnReview', () => {
     server.use(
       http.post('/api/pulls/:o/:r/:n/labels', () => { hit = true; return HttpResponse.json({ ok: true }); }),
     );
-    await maybeAutoLabelOnReview({ owner: 'Acme', repo: 'monorepo', number: 1 }, null);
-    await maybeAutoLabelOnReview({ owner: 'Acme', repo: 'monorepo', number: 1 }, '');
+    await maybeAutoLabelOnReview({ owner: 'acme', repo: 'monorepo', number: 1 }, null);
+    await maybeAutoLabelOnReview({ owner: 'acme', repo: 'monorepo', number: 1 }, '');
     expect(hit).toBe(false);
   });
 
@@ -56,7 +56,7 @@ describe('maybeAutoLabelOnReview', () => {
       http.post('/api/pulls/:o/:r/:n/labels', () => HttpResponse.json({ code: 'AUTH_REQUIRED', message: 'no auth' }, { status: 401 })),
     );
     const onToast = vi.fn();
-    await expect(maybeAutoLabelOnReview({ owner: 'Acme', repo: 'monorepo', number: 1 }, 'newtonry', { onToast }))
+    await expect(maybeAutoLabelOnReview({ owner: 'acme', repo: 'monorepo', number: 1 }, 'octocat', { onToast }))
       .resolves.toBeUndefined();
     expect(onToast).toHaveBeenCalledWith('error', expect.stringContaining('Comments left by reviewer'));
   });

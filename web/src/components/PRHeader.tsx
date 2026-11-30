@@ -6,6 +6,8 @@ import { ConflictBadge } from './ConflictBadge.js';
 import { LabelChips } from './LabelChips.js';
 import { AssigneesRow } from './AssigneesRow.js';
 import { computeGhStatus } from '../lib/ghStatus.js';
+import type { DangerApproval } from '../lib/api.js';
+import { DangerReviewsChip, DangerTeamChip } from './DangerTeamChip.js';
 
 interface Props {
   meta: PullRequestMeta;
@@ -24,6 +26,8 @@ interface Props {
   diffStats?: { additions: number; deletions: number; files: number };
   /** Click handler for the CI badge — opens the per-check breakdown drawer. */
   onOpenCiChecks?: () => void;
+  /** Danger approval state; when it's the only failure, its chips replace the red CI badge. */
+  dangerApproval?: DangerApproval;
 }
 
 function CopyIcon({ size = 14 }: { size?: number }) {
@@ -42,7 +46,7 @@ function CheckIcon({ size = 14 }: { size?: number }) {
   );
 }
 
-export function PRHeader({ meta, latestGhStatus, latestCiStatus, latestCiUrl, conflictState, onResolveConflicts, diffStats, onOpenCiChecks }: Props) {
+export function PRHeader({ meta, latestGhStatus, latestCiStatus, latestCiUrl, conflictState, onResolveConflicts, diffStats, onOpenCiChecks, dangerApproval }: Props) {
   const status = latestGhStatus ?? computeGhStatus(meta);
   const ci = latestCiStatus !== undefined ? latestCiStatus : meta.ciStatus;
   const ciUrl = latestCiUrl !== undefined ? latestCiUrl : meta.ciUrl;
@@ -69,7 +73,9 @@ export function PRHeader({ meta, latestGhStatus, latestCiStatus, latestCiUrl, co
           onClick={onResolveConflicts}
         />
         <GhStatusBadge status={status} approvers={meta.approvers} />
-        <CiBadge status={ci} url={ciUrl} counts={meta.ciCounts} onClick={onOpenCiChecks} />
+        {!dangerApproval?.approvalOnly && <CiBadge status={ci} url={ciUrl} counts={meta.ciCounts} onClick={onOpenCiChecks} />}
+        {dangerApproval?.teams.map((t) => <DangerTeamChip key={t.name} team={t} />)}
+        {dangerApproval?.reviewsRequired && <DangerReviewsChip reviews={dangerApproval.reviewsRequired} />}
         {diffStats && (diffStats.additions > 0 || diffStats.deletions > 0) && (
           <span
             className="pr-header-diffstats has-tooltip"

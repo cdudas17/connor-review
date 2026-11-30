@@ -3,8 +3,8 @@ import { renderHook, act } from '@testing-library/react';
 import { useViewedPaths } from '../../src/hooks/useViewedPaths.js';
 
 const STORAGE_KEY = 'connor-review.viewedPaths.v1';
-const PR_A = { owner: 'Acme', repo: 'monorepo', number: 1 };
-const PR_B = { owner: 'Acme', repo: 'monorepo', number: 2 };
+const PR_A = { owner: 'acme', repo: 'monorepo', number: 1 };
+const PR_B = { owner: 'acme', repo: 'monorepo', number: 2 };
 
 describe('useViewedPaths', () => {
   beforeEach(() => localStorage.clear());

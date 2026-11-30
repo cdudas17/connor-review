@@ -19,7 +19,7 @@ export function PRDescription({ bodyHtml }: Props) {
   if (!bodyHtml || bodyHtml.trim() === '') return null;
 
   return (
-    <section className="pr-description">
+    <section className="pr-description" data-pr-section="description">
       <div
         ref={ref}
         className={`markdown-body${overflows && !expanded ? ' markdown-body-collapsed' : ''}`}

@@ -1,11 +1,14 @@
+import type { ChatBadge } from '../hooks/usePRChat.js';
+
 interface Props {
-  state: { kind: 'loading' | 'error' | 'success' } | null;
+  state: ChatBadge;
 }
 
 /** Small per-row badge that surfaces this PR's Claude activity in the list:
  * - loading: in-flight ask (spinner)
  * - success: at least one Claude response is saved on this PR
  * - error:   most recent ask failed
+ * - unread:  a reply landed while the chat wasn't on screen
  * - null:    no Claude state — nothing renders.
  *
  * Tooltip explains the state. Open the drawer to see the actual response.
@@ -31,6 +34,17 @@ export function AIBadge({ state }: Props) {
         aria-label="Claude request failed"
       >
         !
+      </span>
+    );
+  }
+  if (state.kind === 'unread') {
+    return (
+      <span
+        className="claude-badge claude-badge-unread has-tooltip"
+        data-tooltip="New AI reply"
+        aria-label="New AI reply"
+      >
+        ✦<span className="claude-badge-dot" aria-hidden="true" />
       </span>
     );
   }

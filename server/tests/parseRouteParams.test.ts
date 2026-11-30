@@ -3,8 +3,8 @@ import { parsePullParams, BadParamsError } from '../src/lib/parseRouteParams.js'
 
 describe('parsePullParams', () => {
   it('returns owner/repo/number for valid input', () => {
-    expect(parsePullParams({ owner: 'Acme', repo: 'monorepo', number: '341597' })).toEqual({
-      owner: 'Acme',
+    expect(parsePullParams({ owner: 'acme', repo: 'monorepo', number: '341597' })).toEqual({
+      owner: 'acme',
       repo: 'monorepo',
       number: 341597,
     });

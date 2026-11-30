@@ -3,7 +3,7 @@ import { NONE_TAG, effectiveTags, extractTags } from '../../src/lib/extractTags.
 
 describe('extractTags', () => {
   it('extracts a single leading bracket tag', () => {
-    expect(extractTags('[V1->V2] Rename V0::Review id/employee_id/...')).toEqual(['V1->V2']);
+    expect(extractTags('[V1->V2] Rename Widget id/owner_id/...')).toEqual(['V1->V2']);
   });
 
   it('extracts multiple contiguous tags', () => {

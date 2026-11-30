@@ -13,7 +13,7 @@ describe('useTrackedPRs', () => {
   it('adds a PR and persists to localStorage', () => {
     const { result } = renderHook(() => useTrackedPRs());
     act(() => result.current.add({
-      owner: 'Acme', repo: 'monorepo', number: 1, title: 'x', authorLogin: 'a',
+      owner: 'acme', repo: 'monorepo', number: 1, title: 'x', authorLogin: 'a',
     }));
     expect(result.current.prs).toHaveLength(1);
     expect(result.current.prs[0].status).toBe('untouched');

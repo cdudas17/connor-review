@@ -22,7 +22,9 @@ type Bucket = 'failure' | 'pending' | 'skipped' | 'success';
 function bucketOf(c: CiContext): Bucket {
   if (c.isFailure) return 'failure';
   const s = (c.state ?? '').toUpperCase();
-  if (s === 'SKIPPED' || s === 'NEUTRAL') return 'skipped';
+  // CANCELLED lands in `skipped`, not `pending` — matches how GitHub's
+  // rollup treats a superseded check: no signal, don't hold up the row.
+  if (s === 'SKIPPED' || s === 'NEUTRAL' || s === 'CANCELLED') return 'skipped';
   if (s === 'SUCCESS') return 'success';
   return 'pending'; // QUEUED / IN_PROGRESS / PENDING / unknown
 }
@@ -59,10 +61,15 @@ interface Props {
   /** Set to true to render the button in its disabled / running state
    * (used while a fix-CI run is already in flight for this PR). */
   ciFixRunning?: boolean;
-  /** Fire an ask into the PR's AI chat panel with a prefilled prompt.
-   *  Wired to `aiResponses.askInChat(current, prompt)` at the App level;
-   *  passed as a prop so the drilldown component doesn't need to know
-   *  about the PR-drawer chat plumbing. */
+  /** Fire the rebase-onto-base flow. Rendered whenever provided —
+   *  handy to grab preemptively without waiting for Fix CI to detect
+   *  the failure is base drift. */
+  onRebase?: () => void;
+  /** When true, the Rebase button shows its loading state. */
+  rebaseRunning?: boolean;
+  /** Hand the failure text to the PR drawer's chat. App opens the PR drawer
+   *  with it attached as CI context; passed as a prop so the drilldown
+   *  component doesn't need to know about the chat plumbing. */
   onAskAI?: (prompt: string) => void;
 }
 
@@ -94,7 +101,7 @@ type BkState =
   | { kind: 'ok'; detail: BkDetail }
   | { kind: 'error'; code: string; message: string };
 
-export function CiChecksDrawer({ target, contexts: seedContexts, onClose, onFixCi, ciFixRunning, onAskAI }: Props) {
+export function CiChecksDrawer({ target, contexts: seedContexts, onClose, onFixCi, ciFixRunning, onRebase, rebaseRunning, onAskAI }: Props) {
   const [contexts, setContexts] = useState<CiContext[] | null>(seedContexts ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +205,17 @@ export function CiChecksDrawer({ target, contexts: seedContexts, onClose, onFixC
                   title={`Spin up a worktree, install deps, and ask Claude to fix the ${grouped.failure.length} failing check${grouped.failure.length === 1 ? '' : 's'}`}
                 >
                   {ciFixRunning ? 'Fixing CI…' : `Fix CI (${grouped.failure.length})`}
+                </button>
+              )}
+              {onRebase && (
+                <button
+                  type="button"
+                  className="btn-rebase ci-checks-rebase"
+                  disabled={!!rebaseRunning}
+                  onClick={onRebase}
+                  title="Rebase this PR onto its base branch. Runs in a throwaway worktree; Claude resolves any conflict markers under the same strict guidance the merge-conflict flow uses. Force-pushes with lease when done."
+                >
+                  {rebaseRunning ? 'Rebasing…' : 'Rebase'}
                 </button>
               )}
               <button

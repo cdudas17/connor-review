@@ -27,6 +27,7 @@ const BASE_DELAY_MS = 200;
 const TRANSIENT_PATTERNS = [
   /index\.lock/i,             // another git process is running
   /\bbroken pipe\b/i,
+  /cannot lock ref/i,         // another fetch updated the same ref at the same time
 ];
 
 function isTransient(stderr: string): boolean {
@@ -37,6 +38,12 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Fetch progress lines (`[deleted]`, `[new branch]`, ref updates) can bury the real error.
+function errorTail(stderr: string): string {
+  const lines = stderr.trim().split('\n').filter((l) => !/^\s*(?:[-*+=!t ]\s*)?(?:\[[^\]]+\]|[0-9a-f]+\.\.\.?[0-9a-f]+)\s/.test(l) && !/^From /.test(l));
+  return (lines.length ? lines : stderr.trim().split('\n')).slice(-10).join('\n');
+}
+
 function execOnce(args: string[], opts: GitExecOptions): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile('git', args, { cwd: opts.cwd, maxBuffer: 50 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -44,7 +51,7 @@ function execOnce(args: string[], opts: GitExecOptions): Promise<string> {
         const stderrStr = stderr.toString();
         const msg = (err as NodeJS.ErrnoException).code === 'ENOENT'
           ? 'git not installed (or not on PATH)'
-          : `git ${args.join(' ')} failed: ${stderrStr.trim()}`;
+          : `git ${args.join(' ')} failed: ${errorTail(stderrStr)}`;
         const code: GitErrorCode = (err as NodeJS.ErrnoException).code === 'ENOENT'
           ? 'GIT_NOT_INSTALLED'
           : 'GIT_FAILED';

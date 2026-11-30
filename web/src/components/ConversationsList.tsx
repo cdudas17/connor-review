@@ -3,17 +3,15 @@ import type { ReviewThread } from '../types.js';
 import { DiffHunkSnippet } from './DiffHunkSnippet.js';
 import { EmojiTextarea } from './EmojiTextarea.js';
 import { Avatar } from './Avatar.js';
-import { AIResponseCard, type AIResponseState } from './AIResponseCard.js';
+import { CopyLinkButton } from './CopyLinkButton.js';
+import type { ChatContext } from '../lib/chatStream.js';
+import { threadChatContext } from '../lib/threadChatContext.js';
 
 interface Props {
   threads: ReviewThread[];
   onReply: (threadId: string, body: string) => Promise<void>;
-  /** Per-thread Claude state lookup. State is owned at App level and persisted across drawer close. */
-  aiStateFor?: (threadId: string) => AIResponseState | null;
-  /** Ask AI for a specific thread. Fires the App-level handler that may toast on late arrival. */
-  onAskAI?: (threadId: string, draft: string, lineRange: { path: string; startLine?: number; endLine: number; side: 'LEFT' | 'RIGHT' }) => void;
-  /** Dismiss the per-thread Claude card. */
-  onDismissAI?: (threadId: string) => void;
+  /** Attaches the thread to the drawer's chat; `message` prefills the composer. */
+  onAskInChat?: (context: ChatContext, message?: string) => void;
 }
 
 function formatTimeAgo(iso: string): string {
@@ -33,25 +31,18 @@ function formatTimeAgo(iso: string): string {
 interface CardProps {
   thread: ReviewThread;
   onReply: (threadId: string, body: string) => Promise<void>;
-  aiState: AIResponseState | null;
-  onAskAI?: Props['onAskAI'];
-  onDismissAI?: Props['onDismissAI'];
+  onAskInChat?: Props['onAskInChat'];
 }
 
-function ConversationCard({ thread, onReply, aiState, onAskAI, onDismissAI }: CardProps) {
+function ConversationCard({ thread, onReply, onAskInChat }: CardProps) {
   const [open, setOpen] = useState(true);
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const askAI = () => {
-    if (!onAskAI || reply.trim() === '') return;
-    onAskAI(thread.id, reply.trim(), {
-      path: thread.path,
-      endLine: thread.line ?? 0,
-      startLine: thread.startLine ?? undefined,
-      side: thread.diffSide ?? 'RIGHT',
-    });
+  const askInChat = () => {
+    const draft = reply.trim();
+    onAskInChat?.(threadChatContext(thread), draft || undefined);
   };
 
   const first = thread.comments[0];
@@ -85,11 +76,21 @@ function ConversationCard({ thread, onReply, aiState, onAskAI, onDismissAI }: Ca
         <div className="conversation-card-body">
           <DiffHunkSnippet hunk={first?.diffHunk ?? null} path={thread.path} />
           {thread.comments.map((c) => (
-            <div key={c.id} className="conversation-message">
+            <div
+              key={c.id}
+              className="conversation-message"
+              data-comment-url={c.url ?? undefined}
+              data-comment-author={c.authorLogin ?? undefined}
+              data-comment-path={thread.path ?? undefined}
+              data-comment-line={thread.line ?? undefined}
+            >
               <header className="conversation-message-header">
                 <Avatar url={c.authorAvatarUrl} login={c.authorLogin} />
                 <strong>{c.authorLogin ?? '?'}</strong>
-                <time>{formatTimeAgo(c.createdAt)}</time>
+                {c.url
+                  ? <a href={c.url} target="_blank" rel="noopener noreferrer"><time>{formatTimeAgo(c.createdAt)}</time></a>
+                  : <time>{formatTimeAgo(c.createdAt)}</time>}
+                {c.url && <CopyLinkButton url={c.url} />}
               </header>
               {c.bodyHtml
                 ? <div className="markdown-body conversation-message-body" dangerouslySetInnerHTML={{ __html: c.bodyHtml }} />
@@ -104,23 +105,18 @@ function ConversationCard({ thread, onReply, aiState, onAskAI, onDismissAI }: Ca
               disabled={replying}
             />
             {error && <p className="conversation-reply-error">{error}</p>}
-            <AIResponseCard
-              state={aiState}
-              onDismiss={onDismissAI ? () => onDismissAI(thread.id) : undefined}
-            />
             <div className="conversation-reply-actions">
               <button type="button" className="btn-primary" disabled={replying || reply.trim() === ''} onClick={submit}>
                 {replying ? 'Replying…' : 'Reply'}
               </button>
-              {onAskAI && (
+              {onAskInChat && (
                 <button
                   type="button"
                   className="btn-ask-ai"
-                  disabled={reply.trim() === '' || aiState?.loading}
-                  onClick={askAI}
-                  title="Send your draft reply + this thread's line range to your local `claude` CLI"
+                  onClick={askInChat}
+                  title="Attach this thread to the chat (your draft reply, if any, prefills the message)"
                 >
-                  {aiState?.loading ? 'Asking…' : 'Ask AI'}
+                  Ask in chat
                 </button>
               )}
             </div>
@@ -131,7 +127,7 @@ function ConversationCard({ thread, onReply, aiState, onAskAI, onDismissAI }: Ca
   );
 }
 
-export function ConversationsList({ threads, onReply, aiStateFor, onAskAI, onDismissAI }: Props) {
+export function ConversationsList({ threads, onReply, onAskInChat }: Props) {
   // Collapsed by default — the diff is usually what the user actually
   // wants to see first; conversations are background context.
   const [sectionOpen, setSectionOpen] = useState(false);
@@ -184,9 +180,7 @@ export function ConversationsList({ threads, onReply, aiStateFor, onAskAI, onDis
               key={t.id}
               thread={t}
               onReply={onReply}
-              aiState={aiStateFor?.(t.id) ?? null}
-              onAskAI={onAskAI}
-              onDismissAI={onDismissAI}
+              onAskInChat={onAskInChat}
             />
           ))}
         </div>

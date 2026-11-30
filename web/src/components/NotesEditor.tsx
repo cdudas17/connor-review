@@ -41,40 +41,37 @@ export function NotesEditor({ initialHtml, onChange, placeholder }: Props) {
     if (ref.current) onChange(ref.current.innerHTML);
   };
 
+  // Paste handler routes through `document.execCommand('insertHTML' | 'insertText')`
+  // rather than direct Range/DOM mutation. execCommand is deprecated but it's
+  // the only reliable way to make a custom-paste operation participate in the
+  // browser's native undo stack — otherwise Cmd+Z has nothing to reverse and
+  // the linkify (or the plain-text paste) becomes a permanent, un-un-doable
+  // edit. Every current browser still supports the two commands we use.
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
-    const range = sel.getRangeAt(0);
     const selectedText = sel.toString();
     const pasted = e.clipboardData.getData('text');
 
     if (selectedText && isHttpUrl(pasted)) {
       e.preventDefault();
-      range.deleteContents();
-      const a = document.createElement('a');
-      a.href = pasted.trim();
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = selectedText;
-      range.insertNode(a);
-      range.setStartAfter(a);
-      range.setEndAfter(a);
-      sel.removeAllRanges();
-      sel.addRange(range);
+      const href = pasted.trim().replace(/"/g, '&quot;');
+      const text = selectedText
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      document.execCommand(
+        'insertHTML',
+        false,
+        `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`,
+      );
       handleInput();
       return;
     }
 
     // Force plain text for any other paste so we don't inherit weird formatting.
     e.preventDefault();
-    range.deleteContents();
-    const text = pasted;
-    const textNode = document.createTextNode(text);
-    range.insertNode(textNode);
-    range.setStartAfter(textNode);
-    range.setEndAfter(textNode);
-    sel.removeAllRanges();
-    sel.addRange(range);
+    document.execCommand('insertText', false, pasted);
     handleInput();
   };
 

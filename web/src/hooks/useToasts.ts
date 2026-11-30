@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 
-export type ToastKind = 'success' | 'error' | 'info';
+export type ToastKind = 'success' | 'error' | 'info' | 'approved';
 export interface Toast { id: number; kind: ToastKind; message: string; }
 
 const AUTO_DISMISS_MS: Record<ToastKind, number> = {
   success: 3500,
+  approved: 2500,
   info: 4000,
   error: 7000,
 };

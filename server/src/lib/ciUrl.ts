@@ -32,7 +32,12 @@ export function extractBuildkiteCheckUrl(contexts: RollupContextNode[] | undefin
  * Flatten the heterogeneous rollup contexts array (CheckRun OR StatusContext)
  * into a uniform shape. Used by the "Fix failing CI" flow to give Claude a
  * list of failing checks. `isFailure` is true for any state we'd visually
- * flag as red: FAILURE / ERROR / CANCELLED / TIMED_OUT / ACTION_REQUIRED.
+ * flag as red: FAILURE / ERROR / TIMED_OUT / STARTUP_FAILURE / ACTION_REQUIRED.
+ * CANCELLED is deliberately NOT a failure — a cancelled check tells us
+ * nothing about pass/fail (typically a workflow that was superseded by
+ * a newer push with `cancel-in-progress: true`) and GitHub's rollup
+ * doesn't count it against merge, so we don't count it against green
+ * either.
  */
 export function flattenCiContexts(
   contexts: RollupContextNode[] | undefined | null,
@@ -53,7 +58,6 @@ export function flattenCiContexts(
         isFailure: concluded && (
           state === 'FAILURE' ||
           state === 'ACTION_REQUIRED' ||
-          state === 'CANCELLED' ||
           state === 'TIMED_OUT' ||
           state === 'STARTUP_FAILURE'
         ),
@@ -66,6 +70,39 @@ export function flattenCiContexts(
       isFailure: c?.state === 'FAILURE' || c?.state === 'ERROR',
     };
   }).filter((x) => x.name);
+}
+
+/**
+ * Reconcile GitHub's `statusCheckRollup.state` with the per-context view
+ * of the same rollup. GitHub occasionally reports the rollup as FAILURE
+ * or ERROR while every visible context on the current head is passing
+ * — usually a stale required-check bound to an older head SHA, or a
+ * cancelled required check that no longer appears in contexts. In
+ * that scenario the PR is mergeable and looks green in GitHub's Files
+ * → Checks list, but our row badge would render red because it trusts
+ * the rollup state directly. Downgrade FAILURE/ERROR to what the
+ * contexts actually say when nothing is really failing.
+ *
+ * Only fires when rollupState is FAILURE or ERROR. All other states
+ * (SUCCESS / PENDING / EXPECTED / null) pass through unchanged.
+ */
+export function reconcileCiStatus(
+  rollupState: string | null | undefined,
+  contexts: RollupContextNode[] | undefined | null,
+): 'SUCCESS' | 'FAILURE' | 'PENDING' | 'ERROR' | 'EXPECTED' | null {
+  const state = (rollupState ?? null) as
+    | 'SUCCESS' | 'FAILURE' | 'PENDING' | 'ERROR' | 'EXPECTED' | null;
+  if (state !== 'FAILURE' && state !== 'ERROR') return state;
+
+  const flattened = flattenCiContexts(contexts);
+  if (flattened.length === 0) return state;
+  if (flattened.some((c) => c.isFailure)) return state;
+
+  // Every visible context is non-failure. If they've all reached a
+  // terminal non-failure state → treat as SUCCESS. If some are still
+  // running/queued → PENDING.
+  const { passed, total } = countCiContexts(contexts);
+  return passed === total ? 'SUCCESS' : 'PENDING';
 }
 
 /** Counts of passing vs total CI contexts on the rollup. Matches GitHub's
@@ -84,11 +121,15 @@ export function countCiContexts(
     if (c.__typename === 'CheckRun') {
       total++;
       // Treat pending/in-progress as "not yet passed". Once COMPLETED we look
-      // at conclusion — SUCCESS / NEUTRAL / SKIPPED count as passing.
+      // at conclusion — SUCCESS / NEUTRAL / SKIPPED / CANCELLED count as
+      // passing (CANCELLED is treated like SKIPPED throughout the app: no
+      // signal about the underlying work, don't hold up the "N of M passing"
+      // ratio).
       if (c.status === 'COMPLETED' && (
         c.conclusion === 'SUCCESS' ||
         c.conclusion === 'NEUTRAL' ||
-        c.conclusion === 'SKIPPED'
+        c.conclusion === 'SKIPPED' ||
+        c.conclusion === 'CANCELLED'
       )) {
         passed++;
       }

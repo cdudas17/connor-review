@@ -11,7 +11,7 @@ describe('AddPRBar', () => {
     render(<AddPRBar onAdd={onAdd} />);
     await userEvent.type(screen.getByPlaceholderText(placeholder), 'https://github.com/acme/monorepo/pull/341597');
     await userEvent.click(screen.getByRole('button', { name: /^add/i }));
-    expect(onAdd).toHaveBeenCalledWith([{ owner: 'Acme', repo: 'monorepo', number: 341597 }]);
+    expect(onAdd).toHaveBeenCalledWith([{ owner: 'acme', repo: 'monorepo', number: 341597 }]);
   });
 
   it('calls onAdd with all parsed PRs from multi-line input', async () => {
@@ -68,11 +68,13 @@ describe('AddPRBar', () => {
     expect(textarea.value).toBe('');
   });
 
-  it('shows an ignored count when input has mixed valid + invalid lines', async () => {
+  it('shows an ignored count when input has mixed valid + malformed URLs', async () => {
     render(<AddPRBar onAdd={() => {}} />);
     const textarea = screen.getByPlaceholderText(placeholder);
     textarea.focus();
-    await userEvent.paste('https://github.com/a/b/pull/1\noops\nhttps://github.com/a/b/pull/2');
+    // Only URL-shaped tokens (contain `://`) count as ignored under the
+    // paste-a-message semantics — prose ("oops") is silently skipped.
+    await userEvent.paste('https://github.com/a/b/pull/1\nhttps://google.com/not-a-pr\nhttps://github.com/a/b/pull/2');
     expect(screen.getByText(/2 valid · 1 ignored/i)).toBeInTheDocument();
   });
 });

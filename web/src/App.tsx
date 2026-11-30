@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AddPRBar } from './components/AddPRBar.js';
-import { AddLocalBranchBar } from './components/AddLocalBranchBar.js';
 import { PRList } from './components/PRList.js';
 import { type FilterMode } from './components/FilterToggle.js';
-import { ReviewDrawer } from './components/ReviewDrawer.js';
+import { ReviewDrawer, type ChatRequest } from './components/ReviewDrawer.js';
 import { AuthRequiredBanner } from './components/AuthRequiredBanner.js';
 import { ErrorToast } from './components/ErrorToast.js';
-import { LabelChips } from './components/LabelChips.js';
 import { Tabs, type TabId } from './components/Tabs.js';
+import { WorkersTab } from './components/WorkersTab.js';
+import { useWorkers } from './hooks/useWorkers.js';
 import { BulkActionsBar } from './components/BulkActionsBar.js';
 import { MemberFilter } from './components/MemberFilter.js';
 import { TagFilter } from './components/TagFilter.js';
@@ -22,16 +22,13 @@ import { filterVisible, hideKeyOf } from './lib/agendaHide.js';
 import type { CalendarEvent } from './types.js';
 import { OncallStateFilter, type OncallState } from './components/OncallStateFilter.js';
 import { NotesFab } from './components/NotesFab.js';
-import { IssueDrawer } from './components/IssueDrawer.js';
-import { useMyIssues } from './hooks/useMyIssues.js';
+import { Issues2Tab } from './components/Issues2Tab.js';
+import { IssueWorkspace } from './components/IssueWorkspace.js';
 import { CiChecksDrawer } from './components/CiChecksDrawer.js';
-import { usePinnedIssues, pinnedIssueKey } from './hooks/usePinnedIssues.js';
-import { prefetchIssue } from './hooks/useIssueDetails.js';
-import { PinIcon } from '@primer/octicons-react';
 import { ToastStack } from './components/ToastStack.js';
 import { useToasts } from './hooks/useToasts.js';
 import { useTrackedPRs } from './hooks/useTrackedPRs.js';
-import { useAIResponses } from './hooks/useAIResponses.js';
+import { usePRChat, ISSUE_CHAT_STORAGE_KEY } from './hooks/usePRChat.js';
 import { useConflictResolutions } from './hooks/useConflictResolutions.js';
 import { useCiFixes } from './hooks/useCiFixes.js';
 import { useWorkflowRuns } from './hooks/useWorkflowRuns.js';
@@ -46,7 +43,7 @@ import { useLabeledPRs } from './hooks/useLabeledPRs.js';
 import { useAuthoredPRs } from './hooks/useAuthoredPRs.js';
 import { useViewedPaths } from './hooks/useViewedPaths.js';
 import { nextUntouchedAfter } from './hooks/useNextPRPrefetch.js';
-import { api, ApiCallError } from './lib/api.js';
+import { api, ApiCallError, type PrRef } from './lib/api.js';
 import { computeGhStatus } from './lib/ghStatus.js';
 import { APP_CONFIG } from './config.js';
 import type { PRStatus, PullRequestMeta, TrackedPR } from './types.js';
@@ -55,7 +52,7 @@ interface Identity {
   owner: string;
   repo: string;
   number: number;
-  /** Optional local-source plumbing — present only for Local tab entries. */
+  /** Local-branch entries only; nothing in the UI creates them now. */
   source?: 'github' | 'local';
   branch?: string;
   localPath?: string;
@@ -63,6 +60,10 @@ interface Identity {
 }
 function same(a: Identity, b: Identity) { return a.owner === b.owner && a.repo === b.repo && a.number === b.number; }
 function prKey(id: Identity) { return `${id.owner}/${id.repo}#${id.number}`; }
+
+/** "Ask AI about these failures" attaches the failure text as CI context. */
+const CI_EXCERPT_MAX = 4000;
+const CI_CHAT_MESSAGE = "What's causing these CI failures?";
 
 /**
  * Friendlier message when the API error is a rate-limit response from GitHub.
@@ -124,27 +125,27 @@ export function App() {
   // here are kept distinct from the Added PRs tab.
   const mineAddedPRs = useTrackedPRs({ storageKey: 'connor-review.mineAddedPRs.v1' });
   const oncallPRs = useLabeledPRs(APP_CONFIG.oncallLabel);
-  // Local-branch entries: stable identity is `owner='local', repo=<configured name>,
-  // number=<stable hash of branch>`. Stored separately so they don't mix with the
-  // Added PRs list. Source-tagged when added (see addLocalBranch below).
-  const localPRs = useTrackedPRs({ storageKey: 'connor-review.localBranches.v1' });
-  const localRepoNames = useMemo(() => Object.keys(APP_CONFIG.localRepos ?? {}), []);
+  // Fallback repo for bare `#N` refs in the paste bar. Split the
+  // `owner/repo` string from `APP_CONFIG.teamRepo` (e.g. `acme/monorepo`
+  // → `{ owner: 'acme', repo: 'monorepo' }`). Undefined when teamRepo
+  // isn't configured — the parser then just skips bare refs.
+  const pasteDefaultRepo = useMemo(() => {
+    const slug = APP_CONFIG.teamRepo ?? '';
+    const [owner, repo] = slug.split('/');
+    return owner && repo ? { owner, repo } : undefined;
+  }, []);
+  // Candidate repos surfaced in the paste bar's "Bare refs → [repo ▼]"
+  // dropdown when a message uses bare `#N` refs without naming a repo.
+  // Combines the teamRepo owner with each `freshEyesRepos` short name;
+  // the picker also always includes the current defaultRepo so the
+  // active choice is visible even when it wasn't in the config list.
+  const pasteRepoCandidates = useMemo(() => {
+    const ownerSlug = pasteDefaultRepo?.owner ?? APP_CONFIG.teamRepo.split('/')[0];
+    if (!ownerSlug) return [];
+    return (APP_CONFIG.freshEyesRepos ?? []).map((repo) => ({ owner: ownerSlug, repo }));
+  }, [pasteDefaultRepo]);
   const [tab, setTab] = useState<TabId>('my');
-  // Open-issues feed for the Issues tab. Lazy: fetches the first time the
-  // user lands on the tab, then stays mounted across switches. Owner is the
-  // user's myIssuesOwner (e.g. 'Acme') to keep the list scoped.
-  const [issuesTabEverSeen, setIssuesTabEverSeen] = useState(false);
-  const myIssues = useMyIssues({
-    enabled: issuesTabEverSeen,
-    scope: 'either',
-    owner: APP_CONFIG.myIssuesOwner || undefined,
-    // Auto-refresh every 5 min while the tab is visible, matching the PR
-    // tabs. Combined with the hook's localStorage hydration this means
-    // the Issues tab feels instant on reload and stays current without
-    // manual intervention.
-    autoRefreshMs: 5 * 60 * 1000,
-  });
-  useEffect(() => { if (tab === 'issues') setIssuesTabEverSeen(true); }, [tab]);
+  const workers = useWorkers(tab === 'workers' ? 2000 : 15000);
   const calendar = useCalendarEvents();
   const hiddenAgenda = useHiddenAgendaEvents();
   // Everything downstream of Calendar (agenda timeline, next-meeting FAB)
@@ -161,64 +162,62 @@ export function App() {
   // though we never set them.
   const [mode] = useState<FilterMode>('all');
   const [current, setCurrent] = useState<Identity | null>(null);
-  // Identity of the open issue (Issues tab). Held parallel to `current` so
-  // the PR + issue drawer states are independent.
-  const [currentIssue, setCurrentIssue] = useState<{ owner: string; repo: string; number: number } | null>(null);
   // PR whose CI-checks breakdown drawer is open. Set when the user clicks a
   // CiBadge anywhere (row or drawer header). Independent from the PR drawer
   // so a CI-checks click on a row doesn't dismiss the open PR drawer.
   const [ciChecksTarget, setCiChecksTarget] = useState<{ owner: string; repo: string; number: number } | null>(null);
-  const pinnedIssues = usePinnedIssues();
-  // Warm the IssueDrawer cache for every pinned issue whenever the user is
-  // on the Issues tab. Click → drawer opens instantly with the body already
-  // rendered (no spinner) since the hook seeds its initial state from the
-  // prefetch cache. Refires when the pinned set changes (user pins or
-  // unpins an issue) so newly-pinned entries warm up immediately.
-  useEffect(() => {
-    if (tab !== 'issues') return;
-    for (const i of Object.values(pinnedIssues.pinned)) {
-      void prefetchIssue({ owner: i.owner, repo: i.repo, number: i.number });
-    }
-  }, [tab, pinnedIssues.pinned]);
-  // Keep pinned-issue snapshots fresh: every time `myIssues.issues` lands,
-  // reconcile titles/labels/updatedAt for any pinned entries that appear in
-  // the new fetch. Non-pinned items are ignored by the hook.
-  useEffect(() => {
-    if (!myIssues.hasLoaded || myIssues.issues.length === 0) return;
-    pinnedIssues.reconcile(myIssues.issues.map((i) => {
-      const slash = i.repository.indexOf('/');
-      const owner = slash > 0 ? i.repository.slice(0, slash) : '';
-      const repo = slash > 0 ? i.repository.slice(slash + 1) : '';
-      return {
-        owner, repo, number: i.number,
-        repository: i.repository,
-        title: i.title,
-        authorLogin: i.authorLogin,
-        labels: i.labels,
-        updatedAt: i.updatedAt,
-      };
-    }));
-  }, [myIssues.issues, myIssues.hasLoaded, pinnedIssues]);
   const [addError, setAddError] = useState<string | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const [pendingReviews, setPendingReviews] = useState<Record<string, string>>({});
   const viewedPaths = useViewedPaths();
   const { toasts, addToast, dismissToast } = useToasts();
-  // Claude responses live at App level so they survive drawer close + PR nav
-  // (summary card per PR, thread reply cards per PR + threadId, both persisted
-  // to localStorage). When an in-flight request resolves after the drawer's no
-  // longer on that PR, the hook fires a toast.
-  const currentPRKey = useMemo(() => (current ? prKey(current) : null), [current]);
-  const aiResponses = useAIResponses({
-    onToast: addToast,
-    currentPRKey,
-    // Resolve a local checkout from `localRepos` so `claude -p` can grep the
-    // actual repo. For GitHub PRs, owner/repo is e.g. acme/monorepo —
-    // we match on the short repo name. Local-tab entries already have
-    // owner='local' + repo=<shortName> (which is also a localRepos key).
-    repoPathFor: (target) => APP_CONFIG.localRepos?.[target.repo],
+  // Per-PR Claude chat lives at App level so it survives drawer close + PR nav.
+  // `isViewing` reads through a ref so a reply that settles later sees the
+  // drawer's current PR; replies that land off-screen toast.
+  const chatViewRef = useRef({ current });
+  chatViewRef.current = { current };
+  const prChat = usePRChat({
+    // Resolve a local checkout from `localRepos` (keyed by short repo name) so
+    // Claude can grep the actual repo.
+    repoPathFor: (repo) => APP_CONFIG.localRepos?.[repo],
+    isViewing: (t) => {
+      const v = chatViewRef.current;
+      return !!v.current && same(v.current, t) && v.current.source !== 'local';
+    },
+    onReplyWhileAway: (t) => {
+      addToast('info', `Claude answered on ${prKey(t)} — reopen to see it`);
+    },
   });
-  // Conflict-resolution state — distinct from aiResponses so the
+  // Tracker open full-screen in the issue workspace (Issues tab). The PR
+  // drawer opens on top of it when a PR ref is clicked.
+  const [currentTracker, setCurrentTracker] = useState<{ root: PrRef; selected?: PrRef } | null>(null);
+  // Issue chat mirrors prChat with its own store and the issues route family.
+  const issueChatViewRef = useRef<PrRef | null>(null);
+  const issueChat = usePRChat({
+    repoPathFor: (repo) => APP_CONFIG.localRepos?.[repo],
+    isViewing: (t) => {
+      const v = issueChatViewRef.current;
+      return !!v && same(v, t);
+    },
+    onReplyWhileAway: (t) => {
+      addToast('info', `Claude answered on ${prKey(t)} — reopen to see it`);
+    },
+    storageKey: ISSUE_CHAT_STORAGE_KEY,
+    kind: 'issues',
+  });
+  const handleIssueViewing = useCallback((r: PrRef | null) => { issueChatViewRef.current = r; }, []);
+  const closeTracker = useCallback(() => setCurrentTracker(null), []);
+  const openPrFromIssue = useCallback((r: PrRef) => {
+    setCurrent({ owner: r.owner, repo: r.repo, number: r.number });
+  }, []);
+  // Entry points outside the drawer (CI checks) hand the drawer a request to
+  // open its chat with context attached. Cleared once the drawer applies it.
+  const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null);
+  const chatRequestNonce = useRef(0);
+  const handleChatRequestHandled = useCallback((nonce: number) => {
+    setChatRequest((r) => (r?.nonce === nonce ? null : r));
+  }, []);
+  // Conflict-resolution state — distinct from prChat so the
   // AIBadge never reads this activity (per the user's "don't count
   // toward the Claude badge" rule).
   const conflictResolutions = useConflictResolutions();
@@ -394,7 +393,6 @@ export function App() {
     tab === 'my' ? myPRs.prs
     : tab === 'mine' ? combinedMinePRs
     : tab === 'team' ? filteredTeamPRs
-    : tab === 'local' ? localPRs.prs
     : filteredOncallPRs;
 
   // Tag filter — derives the [BRACKET] tags from the current tab's PR titles
@@ -470,7 +468,6 @@ export function App() {
     tab === 'my' ? myPRs.setStatus
     : tab === 'mine' ? setMineStatus
     : tab === 'team' ? teamPRs.setStatus
-    : tab === 'local' ? localPRs.setStatus
     : oncallPRs.setStatus;
 
   const teamPRCountByMember = useMemo(() => {
@@ -528,12 +525,12 @@ export function App() {
         const id = { owner: p.owner, repo: p.repo, number: p.number };
         removeFn(id);
         // Drop any Claude state tied to the deleted PR so we don't carry orphans.
-        aiResponses.dismissAllForPR(id);
+        prChat.clearAllForPR(id);
       }
     }
     setSelectedKeys(new Set());
     if (current && selectedKeys.has(prKey(current))) setCurrent(null);
-  }, [selectedKeys, activePRs, myPRs, mineAddedPRs, tab, current, aiResponses]);
+  }, [selectedKeys, activePRs, myPRs, mineAddedPRs, tab, current, prChat]);
 
   /**
    * Optimistically add a batch of PRs to `target` (one of the tracked-PR hooks),
@@ -545,8 +542,11 @@ export function App() {
     for (const p of parsed) {
       target.add({ owner: p.owner, repo: p.repo, number: p.number, title: `PR #${p.number}`, authorLogin: null });
     }
+    // fresh: true on every paste — re-pasting the same PR should refetch
+    // (the user's intent is "check again, I think there's an update"). The
+    // 5-min server cache would otherwise serve the stale response.
     const results = await Promise.allSettled(
-      parsed.map((p) => api.getPullRequest(p.owner, p.repo, p.number).then((meta) => ({ p, meta }))),
+      parsed.map((p) => api.getPullRequest(p.owner, p.repo, p.number, { fresh: true }).then((meta) => ({ p, meta }))),
     );
     const failures: ApiCallError[] = [];
     let sawAuthRequired = false;
@@ -808,6 +808,7 @@ export function App() {
     }
   }, [addToast, ciFixes, handleMetaLoaded]);
 
+  const [issues2Refresh, setIssues2Refresh] = useState(0);
   const refreshAll = useCallback(async () => {
     if (refreshing) return;
     setRefreshing(true);
@@ -853,23 +854,17 @@ export function App() {
       await Promise.all([refreshAuthored, refreshPasted]);
     } else if (tab === 'team') {
       await teamPRs.fetch({ fresh: true });
-    } else if (tab === 'local') {
-      // Re-fetch meta for each local branch so its title + head SHA refresh.
-      // The diff endpoint keys by head SHA so it'll naturally bust the cache.
-      await Promise.allSettled(
-        localPRs.prs.map(async (p) => {
-          if (!p.localPath || !p.branch) return;
-          try {
-            const meta = await api.getLocalMeta(p.repo, p.localPath, p.branch);
-            localPRs.update(p, { title: meta.title, authorLogin: meta.authorLogin, createdAt: meta.createdAt });
-          } catch { /* leave stale title — UI still works */ }
-        }),
-      );
+    } else if (tab === 'issues2') {
+      setIssues2Refresh((n) => n + 1);
+    } else if (tab === 'calendar') {
+      await calendar.refresh();
+    } else if (tab === 'workers') {
+      await workers.refresh();
     } else {
       await oncallPRs.fetch({ fresh: true });
     }
     setRefreshing(false);
-  }, [tab, myPRs, minePRs, mineAddedPRs, teamPRs, oncallPRs, localPRs, refreshing]);
+  }, [tab, myPRs, minePRs, mineAddedPRs, teamPRs, oncallPRs, calendar, workers.refresh, refreshing]);
 
   const untouchedCount = (list: TrackedPR[]) => list.filter((p) => p.status === 'untouched').length;
 
@@ -889,7 +884,7 @@ export function App() {
             className="refresh-button"
             onClick={refreshAll}
             disabled={refreshing}
-            title={tab === 'my' ? 'Refetch metadata for every tracked PR' : tab === 'mine' ? 'Refetch your authored PRs' : tab === 'team' ? 'Refetch the team PR list' : 'Refetch the on-call list'}
+            title={tab === 'my' ? 'Refetch metadata for every tracked PR' : tab === 'mine' ? 'Refetch your authored PRs' : tab === 'team' ? 'Refetch the team PR list' : tab === 'issues2' ? 'Refetch your tracker issues' : tab === 'workers' ? 'Refetch Claude worker status' : tab === 'calendar' ? 'Refetch the calendar' : 'Refetch the on-call list'}
           >
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
@@ -904,11 +899,9 @@ export function App() {
             : []),
           { id: 'team', label: 'Team PRs', badge: teamPRs.hasLoaded ? (untouchedCount(teamPRs.prs) || null) : null },
           { id: 'oncall', label: `Oncall (${APP_CONFIG.oncallLabel})`, badge: oncallPRs.hasLoaded ? (untouchedCount(oncallPRs.prs) || null) : null },
-          ...(localRepoNames.length > 0
-            ? [{ id: 'local' as const, label: 'Local', badge: untouchedCount(localPRs.prs) || null }]
-            : []),
-          { id: 'issues' as const, label: 'Issues', badge: myIssues.hasLoaded ? (myIssues.issues.length || null) : null },
+          { id: 'issues2' as const, label: 'Issues', badge: null },
           { id: 'calendar' as const, label: 'Calendar', badge: null },
+          { id: 'workers' as const, label: 'Workers', badge: (workers.data ? workers.data.running.length + (workers.data.preparing?.length ?? 0) : 0) || null },
         ]}
         active={tab}
         onChange={setTab}
@@ -926,7 +919,7 @@ export function App() {
         };
         return (
           <>
-            <AddPRBar onAdd={handleAdd} onRemoveApproved={removeApproved} approvedCount={approvedCount} />
+            <AddPRBar onAdd={handleAdd} onRemoveApproved={removeApproved} approvedCount={approvedCount} defaultRepo={pasteDefaultRepo} pasteRepoCandidates={pasteRepoCandidates} />
             {addError && <ErrorToast message={addError} onDismiss={() => setAddError(null)} />}
           </>
         );
@@ -1085,47 +1078,6 @@ export function App() {
         </>
       )}
 
-      {tab === 'local' && (
-        <>
-          <p className="tab-context">
-            <span className="tab-context-freshness">
-              Diff a local branch against your checkout's <code>main</code>. No comments / no review actions — just the diff viewer.
-            </span>
-          </p>
-          <AddLocalBranchBar
-            repos={localRepoNames}
-            onAdd={async (repoName, branch) => {
-              const path = APP_CONFIG.localRepos[repoName];
-              if (!path) {
-                addToast('error', `No path configured for "${repoName}"`);
-                return;
-              }
-              try {
-                const meta = await api.getLocalMeta(repoName, path, branch);
-                localPRs.add({
-                  owner: 'local',
-                  repo: repoName,
-                  number: meta.number,
-                  title: meta.title,
-                  authorLogin: meta.authorLogin,
-                  ghStatus: null,
-                  ciStatus: null,
-                  ciUrl: null,
-                  labels: [],
-                  createdAt: meta.createdAt,
-                  source: 'local',
-                  branch,
-                  localPath: path,
-                });
-              } catch (e) {
-                addToast('error', `Failed to add local branch: ${(e as Error).message}`);
-                throw e;
-              }
-            }}
-          />
-        </>
-      )}
-
       {authRequired && <AuthRequiredBanner onDismiss={() => setAuthRequired(false)} />}
 
       {/* Bulk-action bar — selection is available on every GitHub-PR tab so
@@ -1174,121 +1126,10 @@ export function App() {
         );
       })()}
 
-      {tab === 'issues' && (
-        <section className="issues-tab">
-          {myIssues.loading && !myIssues.hasLoaded && (
-            <p className="empty"><span className="loading-spinner" aria-hidden="true" /> Loading your open issues…</p>
-          )}
-          {myIssues.error && (
-            <ErrorToast
-              message={describeApiError(myIssues.error, 'Failed to load issues')}
-              onDismiss={() => { /* hook doesn't expose dismiss — refresh button will retry */ }}
-            />
-          )}
-          {(() => {
-            // Pinned section is always sourced from localStorage (the
-            // `usePinnedIssues` snapshots), so it survives a fetch returning
-            // zero issues / dropping a pinned entry from its window. The
-            // reconcile effect above keeps each snapshot's title / labels /
-            // updatedAt fresh whenever the issue re-appears in the fetch.
-            const pinnedItems = Object.values(pinnedIssues.pinned)
-              .sort((a, b) => b.pinnedAt - a.pinnedAt); // most-recently-pinned first
-            const pinnedKeys = new Set(pinnedItems.map((p) => pinnedIssueKey(p)));
-            const rest = myIssues.issues.filter((i) => {
-              const slash = i.repository.indexOf('/');
-              if (slash <= 0) return true;
-              const k = pinnedIssueKey({ owner: i.repository.slice(0, slash), repo: i.repository.slice(slash + 1), number: i.number });
-              return !pinnedKeys.has(k);
-            });
-            const showEmptyMessage = myIssues.hasLoaded && !myIssues.error && pinnedItems.length === 0 && rest.length === 0;
-            if (showEmptyMessage) return <p className="empty">No open issues.</p>;
-            if (pinnedItems.length === 0 && rest.length === 0) return null;
-            return (
-              <ul className="issue-list">
-                {/* Pinned section — driven by the hook's snapshot store. */}
-                {pinnedItems.map((p) => {
-                  const key = pinnedIssueKey(p);
-                  return (
-                    <li
-                      key={`pinned:${key}`}
-                      className="issue-row issue-row-pinned"
-                      onClick={() => setCurrentIssue({ owner: p.owner, repo: p.repo, number: p.number })}
-                    >
-                      <span className="pr-text">
-                        <span className="pr-title-row">
-                          <span className="pr-title">{p.title}</span>
-                          {p.labels.length > 0 && (
-                            <LabelChips labels={p.labels.map((name) => ({ name, color: '888888' }))} max={4} />
-                          )}
-                        </span>
-                        <span className="pr-meta">
-                          {p.repository}#{p.number}{p.authorLogin ? ` · ${p.authorLogin}` : ''}
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        className="issue-pin-button issue-pin-active"
-                        onClick={(e) => { e.stopPropagation(); pinnedIssues.unpin(key); }}
-                        aria-label="Unpin issue"
-                        title="Unpin"
-                      >
-                        <PinIcon size={14} />
-                      </button>
-                    </li>
-                  );
-                })}
-                {/* Non-pinned section — current fetch minus pinned keys. */}
-                {rest.map((i) => {
-                  const slash = i.repository.indexOf('/');
-                  const owner = slash > 0 ? i.repository.slice(0, slash) : '';
-                  const repo = slash > 0 ? i.repository.slice(slash + 1) : '';
-                  const key = owner && repo ? pinnedIssueKey({ owner, repo, number: i.number }) : '';
-                  return (
-                    <li
-                      key={`${i.repository}#${i.number}`}
-                      className="issue-row"
-                      onClick={() => owner && repo ? setCurrentIssue({ owner, repo, number: i.number }) : null}
-                    >
-                      <span className="pr-text">
-                        <span className="pr-title-row">
-                          <span className="pr-title">{i.title}</span>
-                          {i.labels.length > 0 && (
-                            <LabelChips labels={i.labels.map((name) => ({ name, color: '888888' }))} max={4} />
-                          )}
-                        </span>
-                        <span className="pr-meta">
-                          {i.repository}#{i.number} · {i.authorLogin ?? 'unknown'}
-                        </span>
-                      </span>
-                      {key && owner && repo && (
-                        <button
-                          type="button"
-                          className="issue-pin-button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            pinnedIssues.toggle({
-                              owner, repo, number: i.number,
-                              repository: i.repository,
-                              title: i.title,
-                              authorLogin: i.authorLogin,
-                              labels: i.labels,
-                              updatedAt: i.updatedAt,
-                              pinnedAt: Date.now(),
-                            });
-                          }}
-                          aria-label="Pin issue to the top"
-                          title="Pin to top"
-                        >
-                          <PinIcon size={14} />
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            );
-          })()}
-        </section>
+      {tab === 'workers' && <WorkersTab data={workers.data} error={workers.error} onStop={workers.stop} />}
+
+      {tab === 'issues2' && (
+        <Issues2Tab refreshSignal={issues2Refresh} onOpen={(root, selected) => setCurrentTracker({ root, selected })} />
       )}
 
       {(() => {
@@ -1436,6 +1277,8 @@ export function App() {
                 await handleAddMine(urls);
                 setAddPrModalOpen(false);
               }}
+              defaultRepo={pasteDefaultRepo}
+              pasteRepoCandidates={pasteRepoCandidates}
             />
           </div>
         </>
@@ -1449,11 +1292,11 @@ export function App() {
         onRemove={userWorkflows.remove}
       />
 
-      {tab !== 'issues' && tab !== 'calendar' && <PRList
+      {tab !== 'issues2' && tab !== 'calendar' && tab !== 'workers' && <PRList
         prs={activePRs}
         mode={mode}
         onOpen={setCurrent}
-        aiStateFor={aiResponses.aggregateFor}
+        aiStateFor={prChat.badgeFor}
         // ConflictBadge becomes interactive when a click handler is wired —
         // we always pass these so any conflicting PR can be resolved from
         // the row, regardless of tab.
@@ -1468,6 +1311,36 @@ export function App() {
         workflows={tab === 'mine' ? mergedWorkflows : undefined}
         workflowStateFor={tab === 'mine' ? workflowRuns.stateFor : undefined}
         onRunWorkflow={tab === 'mine' ? (w, pr) => void runOneWorkflow(w, pr) : undefined}
+        freshEyes={APP_CONFIG.freshEyesLabel && APP_CONFIG.freshEyesRepos.length > 0 ? {
+          label: APP_CONFIG.freshEyesLabel,
+          repos: APP_CONFIG.freshEyesRepos,
+          onRequest: async (id) => {
+            const label = APP_CONFIG.freshEyesLabel;
+            const prRef = `${id.owner}/${id.repo}#${id.number}`;
+            const target = activePRs.find((p) => p.owner === id.owner && p.repo === id.repo && p.number === id.number);
+            // Optimistic label patch so the eye icon hides immediately;
+            // the auto-refresh will confirm from GitHub.
+            const optimisticLabels = target ? [...target.labels, { name: label, color: 'ededed' }] : undefined;
+            const inMine = !!target && minePRs.prs.some((p) => same(p, id));
+            const inAdded = !!target && mineAddedPRs.prs.some((p) => same(p, id));
+            if (target && optimisticLabels) {
+              if (inMine) minePRs.update(target, { labels: optimisticLabels });
+              if (inAdded) mineAddedPRs.update(target, { labels: optimisticLabels });
+            }
+            try {
+              await api.addLabels(id.owner, id.repo, id.number, [label], { mode: 'add' });
+              addToast('success', `Requested fresh-eyes review on ${prRef}`);
+            } catch (e) {
+              // Revert the optimistic patch on failure.
+              if (target) {
+                if (inMine) minePRs.update(target, { labels: target.labels });
+                if (inAdded) mineAddedPRs.update(target, { labels: target.labels });
+              }
+              addToast('error', `Couldn't apply "${label}" on ${prRef}: ${(e as Error).message}`);
+              throw e;
+            }
+          },
+        } : undefined}
         onToggleAutoMerge={tab === 'mine' ? (id) => {
           const target = activePRs.find((p) => p.owner === id.owner && p.repo === id.repo && p.number === id.number);
           const isTrunk = (APP_CONFIG.trunkMergeRepos ?? []).includes(id.repo);
@@ -1539,23 +1412,36 @@ export function App() {
           : {})}
       />}
 
-      <IssueDrawer current={currentIssue} onClose={() => setCurrentIssue(null)} />
+      {currentTracker && (
+        <IssueWorkspace
+          key={`${prKey(currentTracker.root)}|${currentTracker.selected ? prKey(currentTracker.selected) : ''}`}
+          root={currentTracker.root}
+          initialSelected={currentTracker.selected}
+          onClose={closeTracker}
+          onOpenPr={openPrFromIssue}
+          chat={issueChat}
+          closeOnEscape={!current && !ciChecksTarget}
+          onViewingChange={handleIssueViewing}
+        />
+      )}
 
       <CiChecksDrawer
         target={ciChecksTarget}
         onClose={() => setCiChecksTarget(null)}
         onFixCi={ciChecksTarget ? () => fixCi(ciChecksTarget) : undefined}
         ciFixRunning={ciChecksTarget ? ciFixes.stateFor(ciChecksTarget)?.kind === 'running' : false}
-        // "Ask AI about these N failures" seeds the PR's persistent chat.
-        // The PR-drawer's AIChatPanel is what actually renders the reply —
-        // fire the ask, close the CI drawer, and open the PR drawer so
-        // the user lands on the chat that just started streaming.
-        // (Previously the ask fired silently while the CI drawer covered
-        // the chat panel, which read as "nothing happened".)
+        onRebase={ciChecksTarget ? () => rebase(ciChecksTarget) : undefined}
+        rebaseRunning={ciChecksTarget ? rebasesRunning.has(`${ciChecksTarget.owner}/${ciChecksTarget.repo}#${ciChecksTarget.number}`) : false}
+        // "Ask AI about these N failures" closes the CI drawer and opens the
+        // PR drawer's chat with the failures attached and a question prefilled.
         onAskAI={ciChecksTarget ? (prompt) => {
           const target = ciChecksTarget;
-          aiResponses.askInChat(target, prompt);
-          addToast('info', `Asked AI on ${target.owner}/${target.repo}#${target.number} — reply lands in the chat panel`);
+          chatRequestNonce.current += 1;
+          setChatRequest({
+            context: { kind: 'ci', excerpt: prompt.slice(0, CI_EXCERPT_MAX) },
+            message: CI_CHAT_MESSAGE,
+            nonce: chatRequestNonce.current,
+          });
           setCiChecksTarget(null);
           setCurrent(target);
         } : undefined}
@@ -1595,15 +1481,6 @@ export function App() {
             onToast={addToast}
             onSetStatus={activeSetStatus}
             onClose={() => setCurrent(null)}
-            aiChat={aiResponses.chatFor(current)}
-            threadAIState={(threadId) => aiResponses.threadFor(current, threadId)}
-            onAskAIChat={(userMessage) => aiResponses.askInChat(current, userMessage)}
-            onClearAIChat={() => aiResponses.dismissChat(current)}
-            onAskThreadAI={(threadId, draft, lineRange) => aiResponses.askThread(current, threadId, draft, lineRange)}
-            onDismissThreadAI={(threadId) => aiResponses.dismissThread(current, threadId)}
-            localAIThreads={aiResponses.localThreadsForPR(current)}
-            onAskInlineAIForLine={(anchor, draft) => aiResponses.askInLocalThread(current, anchor, draft)}
-            onDismissLocalAIThread={(anchor) => aiResponses.dismissLocalThread(current, anchor)}
             conflictResolution={conflictResolutions.stateFor(current)}
             onResolveConflicts={() => resolveConflicts(current)}
             onDismissConflictResolution={() => conflictResolutions.dismiss(current)}
@@ -1616,6 +1493,14 @@ export function App() {
             workflowRun={workflowRuns.latestForPR(current)}
             workflowLabelOf={(workflowId) => mergedWorkflows.find((w) => w.id === workflowId)?.label ?? workflowId}
             onDismissWorkflowRun={(workflowId) => workflowRuns.dismiss(workflowId, current)}
+            chat={prChat.chatFor(current)}
+            onChatAsk={(message, context) => prChat.ask(current, message, context)}
+            onChatStop={() => prChat.stop(current)}
+            onChatRetry={() => prChat.retry(current)}
+            onChatClear={() => prChat.clear(current)}
+            onChatMarkRead={() => prChat.markRead(current)}
+            chatRequest={chatRequest}
+            onChatRequestHandled={handleChatRequestHandled}
           />
         );
       })()}

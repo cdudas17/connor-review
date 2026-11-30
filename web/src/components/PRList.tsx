@@ -4,12 +4,15 @@ import { StatusBadge } from './StatusBadge.js';
 import { GhStatusBadge } from './GhStatusBadge.js';
 import { CiBadge } from './CiBadge.js';
 import { AIBadge } from './AIBadge.js';
+import type { ChatBadge } from '../hooks/usePRChat.js';
 import { ConflictBadge } from './ConflictBadge.js';
 import { RebaseBadge } from './RebaseBadge.js';
 import { LabelChips } from './LabelChips.js';
 import type { FilterMode } from './FilterToggle.js';
-import { GitMergeIcon, GitMergeQueueIcon, CopyIcon, CheckIcon } from '@primer/octicons-react';
+import { GitMergeIcon, GitMergeQueueIcon, CopyIcon, CheckIcon, EyeIcon } from '@primer/octicons-react';
 import { WorkflowButton } from './WorkflowButton.js';
+import { DangerReviewsChip, DangerTeamChip } from './DangerTeamChip.js';
+import { dangerKey, useDangerApprovals } from '../hooks/useDangerApprovals.js';
 import type { PrWorkflow, WorkflowRun } from '../lib/workflowTypes.js';
 import { workflowMatches } from '../lib/runWorkflow.js';
 
@@ -44,9 +47,9 @@ interface Props {
     /** Optional predicate — when false for a row, no checkbox renders on that row. */
     isSelectable?: (id: Identity) => boolean;
   };
-  /** Per-PR Claude state aggregator (summary + threads). When provided, each row
-   * renders a small badge indicating in-progress / saved-response / failed. */
-  aiStateFor?: (id: { owner: string; repo: string; number: number }) => { kind: 'loading' | 'error' | 'success' } | null;
+  /** Reads `usePRChat`'s `badgeFor`. When provided, each row renders a small
+   * badge for the PR's chat state: loading / error / unread / success. */
+  aiStateFor?: (id: { owner: string; repo: string; number: number }) => ChatBadge;
   /** Per-PR conflict-resolution state. When provided AND the PR has
    * `hasConflicts`, the ConflictBadge becomes a button driven by
    * `onResolveConflicts`. Distinct from `aiStateFor` to keep the
@@ -67,6 +70,15 @@ interface Props {
   /** When set, each row renders a "Merge when ready" toggle button. Used on
    * the My PRs tab. The callback toggles auto-merge for that PR. */
   onToggleAutoMerge?: (id: { owner: string; repo: string; number: number; currentlyEnabled: boolean }) => void;
+  /** When set, rows for PRs in a fresh-eyes-eligible repo render an eye
+   * icon that applies the fresh-eyes label. The parent decides which
+   * repos are eligible; PRList only needs the callback + the label
+   * string (used to check `p.labels` for the already-applied case). */
+  freshEyes?: {
+    label: string;
+    repos: string[];
+    onRequest: (id: { owner: string; repo: string; number: number }) => Promise<void>;
+  };
   /** When true, each row renders a small "copy PR link" button. Used on the
    * My PRs tab — handy for pasting your own PRs into Slack / Jira / etc. */
   showCopyLink?: boolean;
@@ -105,8 +117,42 @@ function CopyLinkButton({ owner, repo, number }: { owner: string; repo: string; 
   );
 }
 
-export function PRList({ prs, mode, onOpen, selection, aiStateFor, conflictStateFor, onResolveConflicts, ciFixStateFor, rebasingFor, onOpenCiChecks, onToggleAutoMerge, showCopyLink, workflows, workflowStateFor, onRunWorkflow }: Props) {
+/** Per-row eye-icon button that applies the fresh-eyes label so the
+ *  automated reviewer picks the PR up. Idle → running (spinner) →
+ *  applied (checkmark, then hides). Stops propagation so the click
+ *  doesn't also open the drawer. */
+function RequestFreshEyesButton({ onClick, alreadyApplied, label }: { onClick: () => Promise<void>; alreadyApplied: boolean; label: string }) {
+  const [state, setState] = useState<'idle' | 'running' | 'applied' | 'failed'>('idle');
+  if (alreadyApplied || state === 'applied') return null;
+  const isRunning = state === 'running';
+  return (
+    <button
+      type="button"
+      className={`pr-row-fresh-eyes has-tooltip${isRunning ? ' pr-row-fresh-eyes-running' : ''}`}
+      disabled={isRunning}
+      onClick={async (e) => {
+        e.stopPropagation();
+        setState('running');
+        try {
+          await onClick();
+          setState('applied');
+        } catch {
+          setState('failed');
+          setTimeout(() => setState('idle'), 2000);
+        }
+      }}
+      data-tooltip={state === 'failed' ? `Couldn't apply "${label}"` : `Request fresh-eyes review (adds "${label}" label)`}
+      aria-label={`Request fresh-eyes review — adds ${label} label`}
+    >
+      <EyeIcon size={14} />
+    </button>
+  );
+}
+
+export function PRList({ prs, mode, onOpen, selection, aiStateFor, conflictStateFor, onResolveConflicts, ciFixStateFor, rebasingFor, onOpenCiChecks, onToggleAutoMerge, showCopyLink, workflows, workflowStateFor, onRunWorkflow, freshEyes }: Props) {
   const filtered = mode === 'untouched-only' ? prs.filter((p) => p.status === 'untouched') : prs;
+  // Only rows with failing CI can be blocked by Danger, so only those cost a lookup.
+  const dangerApprovals = useDangerApprovals(filtered.filter((p) => (p.ciStatus === 'FAILURE' || p.ciStatus === 'ERROR') && p.source !== 'local'));
   if (filtered.length === 0) {
     return <p className="empty">No PRs to review.</p>;
   }
@@ -193,13 +239,18 @@ export function PRList({ prs, mode, onOpen, selection, aiStateFor, conflictState
               {!(p.status === 'approved' && p.ghStatus === 'approved') && (
                 <StatusBadge status={p.status} />
               )}
-              <CiBadge
-                status={p.ciStatus}
-                url={p.ciUrl}
-                counts={p.ciCounts}
-                fixing={ciFixStateFor?.({ owner: p.owner, repo: p.repo, number: p.number })?.kind === 'running'}
-                onClick={onOpenCiChecks ? () => onOpenCiChecks({ owner: p.owner, repo: p.repo, number: p.number }) : undefined}
-              />
+              {/* A failure that is only Danger waiting on an owning team isn't broken CI: show the team chip instead. */}
+              {!dangerApprovals[dangerKey(p)]?.approvalOnly && (
+                <CiBadge
+                  status={p.ciStatus}
+                  url={p.ciUrl}
+                  counts={p.ciCounts}
+                  fixing={ciFixStateFor?.({ owner: p.owner, repo: p.repo, number: p.number })?.kind === 'running'}
+                  onClick={onOpenCiChecks ? () => onOpenCiChecks({ owner: p.owner, repo: p.repo, number: p.number }) : undefined}
+                />
+              )}
+              {dangerApprovals[dangerKey(p)]?.teams.map((t) => <DangerTeamChip key={t.name} team={t} />)}
+              {dangerApprovals[dangerKey(p)]?.reviewsRequired && <DangerReviewsChip reviews={dangerApprovals[dangerKey(p)]!.reviewsRequired!} />}
               {p.ghStatus !== 'draft' && p.ghStatus !== 'closed' && p.ghStatus !== 'approved' && (
                 <GhStatusBadge status={p.ghStatus} approvers={p.approvers} />
               )}
@@ -221,6 +272,13 @@ export function PRList({ prs, mode, onOpen, selection, aiStateFor, conflictState
                   the same trailing cluster. */}
               {showCopyLink && (
                 <CopyLinkButton owner={p.owner} repo={p.repo} number={p.number} />
+              )}
+              {freshEyes && freshEyes.repos.includes(p.repo) && freshEyes.label && p.ghStatus !== 'merged' && p.ghStatus !== 'closed' && (
+                <RequestFreshEyesButton
+                  label={freshEyes.label}
+                  alreadyApplied={p.labels.some((l) => l.name === freshEyes.label)}
+                  onClick={() => freshEyes.onRequest({ owner: p.owner, repo: p.repo, number: p.number })}
+                />
               )}
               {/* My PRs tab: per-row "Merge when ready" toggle. Clicking the
                   button stops propagation so it doesn't also open the drawer.

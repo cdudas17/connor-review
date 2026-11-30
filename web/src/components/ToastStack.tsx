@@ -1,3 +1,4 @@
+import { CheckCircleFillIcon } from '@primer/octicons-react';
 import type { Toast } from '../hooks/useToasts.js';
 
 interface Props {
@@ -6,15 +7,25 @@ interface Props {
 }
 
 export function ToastStack({ toasts, onDismiss }: Props) {
-  if (toasts.length === 0) return null;
+  const checks = toasts.filter((t) => t.kind === 'approved');
+  const rest = toasts.filter((t) => t.kind !== 'approved');
   return (
-    <div className="toast-stack" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={`toast toast-${t.kind}`} role="status">
-          <span className="toast-message">{t.message}</span>
-          <button type="button" onClick={() => onDismiss(t.id)} aria-label="Dismiss" className="toast-dismiss">×</button>
+    <>
+      {checks.length > 0 && (
+        <div className="toast-check" role="status" aria-label={checks[checks.length - 1].message} title={checks[checks.length - 1].message}>
+          <CheckCircleFillIcon size={28} />
         </div>
-      ))}
-    </div>
+      )}
+      {rest.length > 0 && (
+        <div className="toast-stack" aria-live="polite">
+          {rest.map((t) => (
+            <div key={t.id} className={`toast toast-${t.kind}`} role="status">
+              <span className="toast-message">{t.message}</span>
+              <button type="button" onClick={() => onDismiss(t.id)} aria-label="Dismiss" className="toast-dismiss">×</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

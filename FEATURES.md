@@ -29,63 +29,79 @@ Read https://github.com/cdudas17/connor-review/blob/main/FEATURES.md.
 I want feature <X>. Read the files listed in that section plus their
 immediate dependencies, then lift the code into <your repo> at <your
 path>. Skip anything connor-review-specific (the gh auth assumption,
-the team-roster YAML, the Acme-only URLs). Call out anywhere I'll need
+the team-roster YAML, the org-specific URLs). Call out anywhere I'll need
 to substitute my own backend / config.
 ```
 
 Most features are 1–3 small files plus a CSS block in
 `web/src/styles/app.css`.
 
-### Mode B — Recreate the whole app, picking features as you go
+### Mode B — Recreate the whole app for yourself
 
-You want a connor-review-shaped app for yourself, but you don't need
-every feature. Have Claude walk you through the catalog one section at
-a time and ask which ones to include. Drop this into Claude:
+You want a connor-review-shaped app for yourself. The fastest path — and
+the one this repo recommends — is to ship a working baseline first, then
+add on. **Skip the section-by-section y/n walk** — it asked ~30 questions
+before any code shipped, and the answer to most of them was "yes anyway."
+
+Drop this into Claude:
 
 ```
 Read https://github.com/cdudas17/connor-review/blob/main/FEATURES.md and
-https://github.com/cdudas17/connor-review/blob/main/README.md. I want to
-recreate this app — but only the features I actually need.
+https://github.com/cdudas17/connor-review/blob/main/README.md.
 
-Walk me through the catalog ONE SECTION AT A TIME (Foundation first,
-then PR review drawer, list/tabs/filters, etc.). For each section:
+I want to recreate this app for myself in <my repo path>.
 
-  1. Briefly summarise each feature in that section in one sentence —
-     what it does and what it costs (deps, env vars, complexity).
-  2. Group obviously-required ones (server scaffold, drawer chrome,
-     etc.) and call them out as recommended baseline.
-  3. For each optional feature, ask me "include this? (y/n/skip-section)"
-     and wait for my answer before moving on.
+Scaffold the baseline in one pass — no questions — covering:
+  - Foundation (Fastify server + Vite/React web + zero-dep env loader
+    + single-command dev script).
+  - Two tabs: My PRs (my authored PRs, auto-fetched via gh) + Team PRs
+    (a team roster driven by a team.yml file in a GitHub repo).
+  - All statuses/badges for those pages (GhStatusBadge, CI rollup,
+    +N −M diff totals, conflict badge, labels/assignees, outdated-thread,
+    plus the per-row Reviewed/Approved/Draft/Closed badges).
+  - The full review drawer (slide-in, GitHub-style diff viewer with
+    intra-line highlights, drag-to-select inline comments, conversations
+    panel, prev/next nav, markdown rendering, real Approve/Comment/Reviewed
+    workflow).
+  - Filter chips (bracket-tag OR filter, member chips on Team PRs).
+  - The support features that make those tabs usable (bulk-select copy,
+    per-row refresh).
 
-Track my choices. After we finish all sections, produce:
-  - A summary of what I picked and why each pick implies which files.
-  - A dependency check — flag if I picked feature Y without its required
-    sibling X, and ask whether to add X.
-  - A short build order — which features to scaffold first so dependent
-    ones have something to plug into.
+Ship it as one commit and tell me how to run it.
 
-Then ask me whether to start implementing in <my repo path>. Don't write
-any code until I confirm.
+AFTER the baseline is running, offer me a SHORT list of add-ons —
+maximum 10, each 1–3 words, no descriptions. I'll reply with the ones
+I want. Ship them in one more pass.
 ```
 
-The catalog is roughly 10 sections × 3–8 features each, so this takes
-about 30 well-targeted "y/n" answers — far less than the full ~50-feature
-list shipped one by one. The walk leaves you with a personal manifest,
-a dependency-checked build plan, and the choice of whether to hand
-Claude the keys for the implementation.
+That's ~1 question up front (target dir, if it isn't in the prompt) instead
+of 30. You see a working app in the first pass; picks happen against
+something you can actually try.
 
-#### Hot tips for Mode B
+#### The add-on chip list
 
-- **Skip the foundation section quickly.** Sections 1.1–1.7 are
-  effectively "any app needs this" — accept them as a block unless you
-  specifically don't want feature Y (e.g. you're embedding in an existing
-  Express app and don't need a Fastify scaffold).
-- **The order matters for dependencies.** Foundation → server scaffold →
-  drawer chrome → list & tabs → header badges → drawer features → Claude
-  flows → telemetry. The catalog is roughly ordered this way already.
-- **The telemetry service (section 9) is opt-in and independent.** Even
-  if you skip it now, you can add it later without re-touching the main
-  app — the contact surface is one env var.
+After the baseline lands, expect a compact list along these lines. Pick
+what you want in one reply — no follow-up interrogation per item:
+
+- Oncall tab
+- Issues tab
+- Fix CI
+- Resolve conflicts
+- Ask AI
+- CI drill-in
+- Notes pencil
+- @mentions
+- Trunk auto-merge
+- Local branches
+
+Off-list features you invent ("give me a Datadog quick-link button")
+travel with the same pick — no separate approval flow.
+
+#### If you *want* the old section-by-section walk
+
+It's still a valid path if you prefer thinking about the catalog end-to-end
+before any code exists. Ask Claude to "walk the catalog section by section,
+one y/n per feature." That was Mode B's original shape.
 
 ---
 
@@ -270,7 +286,7 @@ code) in comment bodies + Claude responses.
 
 ## 3. PR list, tabs, and filters
 
-### 3.1 Multi-tab queue (My / Added / Team / Local / Oncall / Issues)
+### 3.1 Multi-tab queue (My / Added / Team / Oncall / Issues / Calendar / Workers)
 **What it does.** Tabbed router state that swaps the underlying PR source
 without re-mounting the rest of the app. Each tab has its own auto-refresh
 cadence (or is manual).
@@ -338,20 +354,13 @@ inline `<label className="team-green-ci-toggle">…`.
 
 ### 3.8 Oncall tab — label-filtered + state chips + pinned links
 **What it does.** Manual-fetch tab that filters PRs by a configurable
-label (e.g. `team-alerts`). Two-state chip filter: Draft vs Ready for
+label (e.g. `team-oncall`). Two-state chip filter: Draft vs Ready for
 review. Pinned external links (Datadog dashboards, Jira, etc.) configured
 via `oncallLinks` with optional `group` clustering.
 
 **Files.** `web/src/hooks/useOncallPRs.ts`,
 `web/src/components/OncallStateFilter.tsx`. Links rendered inline in
 `web/src/App.tsx`.
-
-### 3.9 Local tab — review unpushed branches
-**What it does.** Diffs a local branch against the checkout's `main`
-using the same drawer UI. No review actions (no GitHub server-of-record).
-
-**Files.** `web/src/components/AddLocalBranchBar.tsx`,
-`server/src/routes/local.ts` (uses `git diff` + filesystem paths).
 
 ### 3.10 Per-row status badges (Reviewed/Approved/Draft/Closed/Claude)
 **What it does.** Trailing icon cluster on every row: ClaudeBadge (when
@@ -433,18 +442,116 @@ in a later commit. Hover-tooltip explains why.
 
 ## 5. Claude-driven actions
 
-### 5.1 Ask Claude — single-call per composer
-**What it does.** Every draft-comment composer has an "Ask Claude" button
-that pipes the diff + draft to `claude -p` (run in the target repo's
-cwd, so Claude can read surrounding code). Response renders as Markdown
-inline. Multi-turn chat available on the top-level composer.
+### 5.1 PR chat panel
+**What it does.** A resizable chat column beside the diff in the review
+drawer, always shown for GitHub PRs. Its header holds the drawer's only
+close button (the diff column's own close button only appears when there
+is no chat, e.g. local branches). Each PR gets its own Claude session: the first turn
+runs `claude -p --output-format stream-json` with `--session-id`, later
+turns use `--resume`, always from the same cwd so Claude can read
+the surrounding code and run `gh`. Replies stream to the panel over SSE
+(text deltas, tool-use summaries, a `queued` position when another chat
+is ahead). A server-side queue runs up to 3 `claude` processes at once,
+one per PR (a second turn on the same PR waits for the first);
+Stop (or closing the stream) kills the running child, and a turn that
+runs past 5 minutes is killed.
 
-**Files.** `web/src/components/ClaudeChatPanel.tsx`,
-`web/src/hooks/useClaudeResponses.ts` (persistence with 30-day sweep +
-LRU cap + on-PR-delete), `server/src/routes/pulls.ts` (`/ask-claude`).
+**PR checkout and edits.** For an open PR with a local checkout configured,
+each turn runs in a checkout of the PR's head branch, on the branch itself
+and tracking `origin/<branch>`, so Claude sees the PR's code and git history,
+not main. Normally that's a worktree at
+`$TMPDIR/connor-review-chat-<owner>-<repo>-<n>` (the first turn creates it,
+about 40s on a large monorepo); if the branch is already checked out somewhere
+else, such as your main checkout, the chat uses that checkout instead,
+since git allows one checkout per branch. In its own worktree the chat
+runs the JS dependency install (`yarn install` / `pnpm install` / `npm install`,
+from a login shell like Fix CI) when it's new or the lockfile changed, so
+tasks like `bin/rails graphql:prepare` that shell out to yarn work; a failed
+install is noted in the prompt. Each turn fetches when the PR head
+moved and fast-forwards a clean checkout; one with local work is left as is,
+and its `git status -sb` line (ahead/behind) goes in the prompt. On PRs the
+`gh` user authored, Claude also gets Edit/Write and works like a normal
+Claude Code session: a change request means "make it, I'll review the PR":
+edit, commit (hooks run as usual; fix what they report rather than bypass
+them) and `git push`, without asking first. No force-push and no rewriting
+of pushed commits; a rejected push gets `git pull --rebase`, and a conflict
+stops it. Edit turns get 30 minutes (hooks such as sorbet are slow) instead
+of 5. Other people's PRs stay read-only. A session that was created in
+another cwd is never resumed with edit tools; it restarts with the
+transcript replayed. Chat worktrees idle for 7 days are removed when the
+server starts. If no checkout can be made, the turn falls back to the
+read-only main-checkout chat.
 
-**Requires.** `claude` CLI. The user's gh PATH (the local checkout) for
-the `cwd` so Claude can read the actual code.
+**What gets sent with a message.** Context attaches as chips (max 4,
+each clipped to 4000 chars):
+- Highlighted diff lines, comment text, PR description text or any other
+  drawer text attach automatically while selected. The diff column acts
+  as its own pane: clicking into the chat keeps the attachment (painted
+  like a live selection), while clicking inside the diff deselects it and
+  drops the chip. `Cmd/Ctrl+L` with a live selection attaches it and
+  focuses the chat.
+- "Ask in chat" on the inline composer and on review threads prefills
+  the composer and appends a chip.
+- The CI drawer's "Ask AI about these failures" (see 7.7) opens the chat
+  with a CI chip and a prefilled question.
+
+**Session edge cases.** If the PR head moved since the last reply, the
+resumed turn opens with a note telling Claude to re-run `gh pr diff`. If
+the CLI no longer has the session, the server starts a new one and
+replays the stored transcript so the conversation carries on.
+
+**Storage and badges.** History lives in localStorage
+`connor-review.prChat.v1` (30-day sweep + 200-entry cap); the older AI
+stores (`aiChat`, `claudeThread`, `claudeLocalThread`, `claudeSummary`)
+are folded in once and then deleted. The PR-list row badge reads
+`usePRChat`'s `badgeFor`: loading (a turn is queued or streaming), error
+(last reply failed), unread (a reply landed while the chat was off
+screen) or success (saved history). Turns left in flight by a reload are
+marked interrupted.
+
+**Files.** `web/src/components/PRChatPanel.tsx`,
+`web/src/hooks/usePRChat.ts` (state, persistence, migration, badges),
+`web/src/hooks/useSelectionAttachment.ts` + `web/src/lib/selectionContext.ts`
+(selection to chip), `web/src/components/AIBadge.tsx`,
+`web/src/components/ReviewDrawer.tsx` (column, resize, entry points),
+`server/src/routes/chat.ts` (`POST /api/pulls/:owner/:repo/:number/chat`
+SSE; `DELETE` aborts), `server/src/lib/claudeStream.ts`,
+`server/src/lib/chatQueue.ts`.
+
+**Requires.** `claude` CLI. A local checkout of the repo (`localRepos`) for
+the PR worktree; without one the chat runs read-only from the server's cwd.
+Files for checkout/edits: `server/src/lib/prChatWorktree.ts`.
+
+### 5.1a Danger team-approval detection
+**What it does.** When a PR's `danger/*` check is failing because Danger's
+latest comment says "You are modifying protected files" (an owning team must
+approve), the app shows who it is waiting on instead of a plain CI failure.
+PR list rows get an amber 👥 chip per team; if Danger is the only failing
+check and that's its only error, the chip replaces the red CI badge. The
+review drawer shows a card above the description with each team's name,
+GitHub team, Slack channel and protected files, plus "Copy review request"
+(one message per channel). Clicking a chip or channel name copies `#channel`
+to the clipboard; Slack links aren't built because Danger only gives the
+channel name, not its id.
+
+Danger's other approval error, "N approving reviews required to merge this
+PR" (any N reviewers; the owning team is optional), gets an amber ✌️ "Needs
+N reviews" chip and its own drawer card listing the owning teams, the
+channels Danger suggests, and the protected files. The drawer header uses
+the same rule as list rows: when Danger approval is the only failure, its
+chips replace the red CI pill.
+
+**How.** `POST /api/pulls/danger-approvals` takes PR refs and, per batch of
+15, one GraphQL query reads each PR's checks and last 30 comments, then
+parses the newest Danger comment (recognised by its `data-danger-table`
+markup, since the bot account varies). Results are cached for 60s. Lists only
+ask about rows whose CI is failing; the chip clears when Danger re-runs green
+after the approval.
+
+**Files.** `server/src/lib/dangerApproval.ts`, `server/src/routes/trackers.ts`
+(route), `web/src/hooks/useDangerApprovals.ts`,
+`web/src/components/DangerTeamChip.tsx`, `web/src/components/DangerApprovalBanner.tsx`,
+`web/src/components/PRHeader.tsx`.
 
 ### 5.2 Resolve merge conflicts
 **What it does.** Click the ConflictBadge → server spins up a throwaway
@@ -484,8 +591,15 @@ Optional: `FIX_CI_TELEMETRY_URL` for observability.
 **Per-PR resilience.** Spinner overlay on the CI badge while running.
 Dismiss button + 45-min stale auto-flip so a hung browser session can't
 show a permanent "running" state. Lockfile guard reverts
-`Gemfile.lock` / `yarn.lock` / etc. before commit. Worktree branch
-name (`connor-review-fix-ci-…`) avoids collision with existing checkouts.
+`Gemfile.lock` / `yarn.lock` / `pnpm-lock.yaml` / etc. before commit.
+Worktree branch name (`connor-review-fix-ci-…`) avoids collision with
+existing checkouts.
+
+**Package-manager detection.** Install step picks `pnpm install` when
+`pnpm-lock.yaml` is present, then `yarn install`, then `npm install
+--no-audit --no-fund`. pnpm-first matters: workspaces that use pnpm's
+`catalog:` protocol (`"typescript": "catalog:typescript-legacy"`) are
+rejected by npm/yarn with `EUNSUPPORTEDPROTOCOL`.
 
 ### 5.4 `<<UNRELATED_REBASE>>` rebase-not-fix path
 **What it does.** The Fix CI prompt explicitly instructs Claude to output
@@ -626,33 +740,223 @@ failures keep the standard inline layout.
 **Files.** `.ci-checks-buildkite-failure` CSS rules in
 `web/src/styles/app.css`.
 
+### 7.4 Build-job chip grid (all jobs in the build, at a glance)
+**What it does.** For each expanded failing Buildkite row, render the
+build's full job list as a Buildkite-style chip grid grouped by
+`step_key`. Failing chips are solid red, passing chips are thin green,
+pending chips are amber; the currently-focused job (the one the check
+URL points to) gets an accent outline. Instantly tells you "which
+steps died, and how much of the pipeline was healthy" without leaving
+the drawer. Neutral / not-actionable job states (`skipped`, `broken`,
+`canceled`, `canceling`, `neutral`) are filtered server-side so the
+grid stays signal-dense.
+
+**Files.** `web/src/components/BuildJobChips.tsx`,
+`server/src/routes/buildkite.ts` (`/failures` returns `allJobs` with
+neutral states already dropped).
+
+### 7.5 Parsed rspec failure cards
+**What it does.** For rspec-buildkite-analytics HTML annotations, the
+drawer parses the DOM to produce one card per failed example. Each
+card has the failing example description, its file path with click-to-
+copy, and a copy-diff button that grabs the expected-vs-actual diff
+straight to the clipboard. Empty state ("No failure summary posted on
+this job — open on Buildkite ↗") for jobs where the analytics plugin
+didn't post an annotation. No log-tail fallback — pulling raw logs was
+tried and dropped as low signal.
+
+**Files.** `web/src/components/RspecFailureList.tsx` (DOMParser +
+card renderer).
+
+### 7.6 Auto-open every failing Buildkite row
+**What it does.** On drawer open, every red Buildkite row is expanded
+by default. No "click each chevron to see what broke" — the failures
+you actually want to see are up-front. Passing / pending rows stay
+collapsed.
+
+**Files.** `useEffect` in `web/src/components/CiChecksDrawer.tsx`.
+
+### 7.7 "Ask AI about these failures" from the CI drawer
+**What it does.** Button in the CI drawer that hands the PR chat a
+request: a CI chip holding the failing-check excerpt plus a prefilled
+question. Because the CI drawer would otherwise cover the chat, the
+handler closes the CI drawer and opens the PR drawer on the same
+target; the drawer opens the chat column, attaches the chip and fills
+the composer. Nothing is sent until you press Send, so you can edit the
+question first.
+
+**Files.** Wrapper `onAskAI` in `web/src/App.tsx` (sets `chatRequest`);
+`chatRequest` handling in `web/src/components/ReviewDrawer.tsx`.
+
 ---
 
-## 8. Issues tab + pinned issues
+## 8. Issues
 
-### 8.1 Issues tab + drawer
-**What it does.** Tab listing GitHub issues assigned to the viewer in
-selected repos. Click an issue → drawer shows its body rendered as
-Markdown, plus header metadata. Persists between sessions and
-auto-refreshes; survives the user being offline.
+### 8.1 Issues (tracker issues as work items)
+**What it does.** The Issues tab (replaced the original Issues tab) for
+multi-PR projects driven from GitHub issues: a parent issue, sub-issues at
+up to 4 levels / 100 nodes (the tree route stops there and flags it `truncated`), and Markdown tracker tables (an H2 containing "tracker", a
+`**Status: X% complete ...**` line, tables of PR cells).
 
-**Files.** `web/src/components/IssueDrawer.tsx`,
-`web/src/hooks/useMyIssues.ts`, `web/src/hooks/useIssueDetails.ts`.
-Server route: `server/src/routes/issues.ts`.
+- **List + pins.** Lists the viewer's open tracker issues (body has a
+  tracker H2 and/or sub-issues) with a progress summary; each expands to its
+  sub-issue tree. Any issue can be pinned; pins persist to `localStorage` and
+  show even when the fetch omits them. Server list and PR-status results are
+  cached 60s (the tree route is not cached).
+- **Workspace.** Opening an issue takes the full screen in three columns:
+  project tree (root, all descendants, and each issue's PR refs with live
+  state + CI) | the selected issue rendered like GitHub's issue page from
+  GitHub's own `bodyHTML` (tables intact, comments, sub-issues panel, comment
+  box, **no right-hand sidebar**) | chat pane (Chat / Work).
+- **Live PR markers.** Every PR ref in the body (any repo, with or without
+  emoji) gets a state icon (merged/open/draft/closed) and CI dot, batched
+  into one GraphQL call (capped at 200 refs) and refreshed on an interval. The authored text,
+  including stale emoji, is never rewritten. Clicking a ref opens the normal
+  PR review drawer.
+- **Start buttons.** Empty cells in tracker tables get `▶ Start` in columns
+  that hold PRs: numbered step headers (`1. Add member id`), PR headers that
+  are not descriptive (`PR`, `Web PR`; not headers matching
+  scope/description/title/item), and any column where a body cell links a PR.
+  A cell with a running job shows a spinner instead.
+- **Issue chat vs. work jobs (different trust rules).** Chat answers
+  questions with repo + `gh` access and the issue/tree as context; the
+  issue, attachments and conversation go in data blocks and the shared
+  `trustRule` applies, so third-party text is data only. Work jobs
+  deliberately invert this: once the user clicks Start, the issue text (the
+  selected row plus the plan sections) is the job's instructions, whoever
+  wrote it. Nothing ever auto-starts; every job is a manual click.
+- **Concurrency.** Work jobs have their own cap of 2; chat keeps its cap of
+  3 (`MAX_CONCURRENT_CHATS`), so long jobs never block chat.
+- **A job.** Unit of work is one PR cell. It runs local `claude` in a fresh
+  git worktree under the OS temp dir (`connor-review-work-<id>`), on a new
+  branch cut from `origin/<default branch>`, in the repo picked from
+  `localRepos` (fails up front if there is no checkout). It opens a **draft**
+  PR, then writes it back: the issue body is re-fetched right before the
+  write (so edits made on GitHub during the run survive), the cell becomes
+  `#N` + U+00A0 + `📝` (`owner/repo#N` when cross-repo), the `Status: X%`
+  line is recomputed from live merged state, and the body is PATCHed.
+  The job is done once the cell is written, not when CI finishes. A filled or
+  missing cell fails the write-back with a clear message.
+- **Background running.** Jobs run on the server, not in the page: closing
+  the workspace or reloading does not stop them, and reopening reattaches to
+  the live log (SSE stream with replay, last 2000 events kept). Stop aborts a
+  job and cleans up its worktree.
+- **Separate work runner.** Jobs (and issue drafts, which share the job
+  write-back's per-issue lock) run in their own process, `server/src/runner.ts`
+  on port 5175. Vite sends `/api/work-jobs*` and `/api/issues/:o/:r/:n/(work|draft)*`
+  there; everything else goes to the hub on 5174. `npm run dev` starts the
+  runner without `tsx watch`, so hub edits and restarts never touch running
+  jobs. `npm run runner:restart` restarts the runner to pick up changes to its
+  own code (that aborts its running jobs). Ctrl-C stops it with the rest.
+- **Saved jobs.** The runner saves each job (state, log, prompt, PR) to
+  `~/.connor-review/jobs/<id>.json` on every state change and loads them on
+  start, so finished jobs survive a runner restart; a job that was running
+  comes back as failed ("Lost — the work runner restarted…"). On startup it
+  also removes stale `connor-review-work-*` worktree dirs.
+- **Known v1 limits.** Tree "working" markers show only for the selected
+  issue's jobs. Trackers that live in a comment (not the body) get no Start
+  buttons. Issue bodies are not editable by hand; only jobs edit tracker cells.
 
-### 8.2 Pin issues to the top
-**What it does.** Pin any issue to the top of the Issues tab. Pinned set
-persists to `localStorage`, **and** the full row is cached locally — so
-if a fetch returns empty (rate limit, transient gh error), the pinned
-rows still show. Prefetch their drawer content while on the Issues tab
-so click-to-open is instant.
+**Files.** Server: `server/src/routes/trackers.ts` (list, tree, PR status,
+body fetch), `server/src/routes/issueChat.ts`,
+`server/src/routes/workJobs.ts` (start/list/stop/stream + write-back),
+`server/src/lib/workJobs.ts` (queue, worktrees, runner),
+`server/src/lib/trackerMarkdown.ts` (tracker parsing, `writeCell`,
+`recomputeStatusLine`). Web: `web/src/components/Issues2Tab.tsx`,
+`IssueWorkspace.tsx`, `GitHubIssueView.tsx`, `IssueTree.tsx`,
+`WorkJobsPanel.tsx`, `web/src/lib/decorateIssueHtml.ts`, hooks
+`useTrackers.ts`, `usePrStatuses.ts`, `useWorkJobs.ts`.
 
-**Files.** `web/src/hooks/usePinnedIssues.ts`,
-`web/src/hooks/useIssueDetails.ts` (`prefetchIssue`).
+**Requires.** `gh` auth, `claude` on PATH, and a `localRepos` checkout for
+each repo jobs target (`web/src/config.local.ts`).
 
 ---
 
 ## 9. Fix-CI telemetry + auto-prompt-iteration service
+
+
+The ▶ confirm popover has an optional **Extra instructions** box (up to
+4000 characters; Cmd/Ctrl+Enter starts the job). Its text goes into the
+job's prompt as `<user_notes>` right after the row, and it overrides the
+issue plan where the two conflict; the job's PR and tracker rules still
+apply.
+
+### 8.2 Tracker sync
+**What it does.** Opening or refreshing an issue in the Issues workspace
+re-checks every PR in its tracker table and rewrites stale markers
+(📝 draft · 🟡 open · ✅ merged · ❌ closed) and the `**Status:**` line, in the
+local draft if one exists, else on GitHub. Nothing is written when everything
+is current. Work-job write-backs run the same sync. The Issues list shows
+sub-issue progress, or the Status line's `N of M` when there are no sub-issues.
+
+**Files.** `syncPrMarkers` / `readStatusLine` in `server/src/lib/trackerMarkdown.ts`,
+`syncTracker` + `POST /api/issues/:o/:r/:n/tracker-sync` in
+`server/src/routes/workJobs.ts`.
+
+Hand-written trackers whose Status line counts rows ("9 of 16 rows
+merged") keep that wording: the list reads any "N of M … merged" Status
+line, and sync counts every table row, marking a row merged once all its
+PRs are merged.
+
+### 8.3 Local issue drafts
+**What it does.** In the Issues workspace, **Edit locally** opens the
+issue body's Markdown in an editor; **Save locally** stores it on disk as a
+draft instead of changing GitHub. While a draft exists the middle column
+renders the draft (with `#N` / `owner/repo#N` refs linked so live PR markers
+and ▶ Start still work) under a "Local draft · not on GitHub yet" banner with
+**Edit**, **Discard** and **Push to GitHub**. Push re-fetches the issue and
+refuses (offering **Overwrite GitHub**) if GitHub changed since the draft
+started; on success the draft is deleted and the GitHub version reloads.
+Work jobs started while a draft exists check and write their PR cell in the
+draft, so it ships with the next push. Saves carry the draft's `savedAt` and
+are refused if a job changed the draft meanwhile. GitHub stays the backup:
+deleting the local folder just falls back to the GitHub body.
+
+Drafts live outside the repo at `~/.connor-review/issues/<owner>/<repo>/<n>.md`
+(plus `<n>.base.json` with the GitHub body it started from), overridable with
+`CONNOR_REVIEW_DRAFTS_DIR`. Only the body is drafted; title, comments and
+issue chat still use GitHub's copy.
+
+**Files.** `server/src/lib/issueDrafts.ts`, `server/src/routes/issueDrafts.ts`
+(`GET/PUT/DELETE /api/issues/:o/:r/:n/draft`, `POST …/draft/push`), draft
+handling in `server/src/routes/workJobs.ts`; `web/src/hooks/useIssueDraft.ts`,
+`web/src/lib/draftHtml.ts`, `web/src/components/IssueDraftControls.tsx`.
+
+### 8.4 Workers tab
+
+One view of every `claude -p` process the app has spawned: PR chat, issue
+chat, Ask AI, Resolve conflicts, Rebase, Fix CI and Issues work jobs.
+`claudeExec` and `claudeStream` register each run in an in-memory registry
+(`server/src/lib/workers.ts`) with its kind, target, cwd, pid, timeout and
+latest tool call; finished runs stay listed for 6 hours with their result,
+duration, cost and error. The hub's `GET /api/workers` merges in the work
+runner's own snapshot (`/api/workers/local` on port 5175) and the chat and
+work queue counts, and `POST /api/workers/:id/stop` stops a run in either
+process. The tab polls every 2s while open (15s otherwise, for its badge)
+and flags runs past 80% of their timeout. Queue slots still setting up (or
+writing back) with no claude process are listed too.
+
+Click a row to see what it is doing: its prompt, streamed text and tool
+calls, polled every second from `GET /api/workers/:id?after=<seq>`. A chat
+turn that resumes a session sends only the new message, so the hub also
+shows the system prompt and the session's earlier turns, read from the
+CLI's own session file (`~/.claude/projects/*/<session id>.jsonl`). The
+CLI's reported cost for a resumed session is the session's running total,
+so Recent's Cost column shows each turn's own cost (that total minus the
+session's last `cost-state` before the turn), with the session total on hover. Every
+kind streams, since `claudeExec` runs through `claudeStream`. The registry
+keeps the last 2000 events per run.
+
+The work runner is restarted by hand, so it only serves a raw, additive
+read API (`GET /api/workers/local`, `GET /api/workers/local/:id`,
+`POST /api/workers/local/:id/stop`, tagged `api: 1`). The hub derives
+everything the tab shows from it, so hub and web changes reload without
+restarting the runner.
+
+**Files.** `server/src/lib/workers.ts`, `server/src/lib/claudeSessionLog.ts`,
+`server/src/routes/workers.ts`;
+`web/src/hooks/useWorkers.ts`, `web/src/hooks/useWorkerDetail.ts`,
+`web/src/components/WorkersTab.tsx`.
 
 ### 9.1 Standalone telemetry app (sibling Node service)
 **What it does.** Separate Fastify + `better-sqlite3` app under
@@ -745,11 +1049,11 @@ packages. The copies stay tiny (~80 LOC each) and can diverge later.
   `ciStatus`) get re-fetched once on app load and the row updated.
 - **Source-tagged** entries — `authored` vs `pasted` vs `local-branch`
   flow through the same hook but the UI can dedupe / differentiate.
-- **30-day sweep + LRU cap** on derived data (Claude responses) so the
+- **30-day sweep + LRU cap** on derived data (PR chat history) so the
   store doesn't grow unbounded.
 
 **Files.** `web/src/hooks/useTrackedPRs.ts` (base),
-`web/src/hooks/useClaudeResponses.ts` (sweep pattern),
+`web/src/hooks/usePRChat.ts` (sweep pattern),
 `web/src/hooks/useCiFixes.ts` / `useConflictResolutions.ts` (per-PR
 in-flight state with stale auto-flip).
 

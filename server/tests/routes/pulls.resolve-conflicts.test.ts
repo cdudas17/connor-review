@@ -52,7 +52,7 @@ const META_RESPONSE = JSON.stringify({
         id: 'PR_abc',
         number: 1,
         title: 'Resolve me',
-        author: { login: 'cdudas17' },
+        author: { login: 'octocat' },
         state: 'OPEN',
         merged: false,
         isDraft: false,

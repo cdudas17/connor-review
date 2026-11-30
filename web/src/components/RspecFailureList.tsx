@@ -18,7 +18,7 @@ interface Props {
   annotations: Annotation[];
   /** Called with a prefilled prompt when the user clicks "Ask AI about
    *  these N failures". App-level handler wires this to the PR's
-   *  persistent AI chat (askInChat). */
+   *  PR drawer's chat as CI context. */
   onAskAI?: (prompt: string) => void;
 }
 

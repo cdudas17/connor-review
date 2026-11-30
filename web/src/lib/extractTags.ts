@@ -2,7 +2,7 @@
  * Pull the leading bracket-tags out of a PR title.
  *
  * Examples:
- *   "[V1->V2] Rename ..."                 → ["V1->V2"]
+ *   "[V1->V2] Rename ..."                   → ["V1->V2"]
  *   "[API-SYNC][FF-ON] Enable ..."          → ["API-SYNC", "FF-ON"]
  *   "Plain title with no tags"              → []
  *   "  [FOO]  [BAR] body"                    → ["FOO", "BAR"]

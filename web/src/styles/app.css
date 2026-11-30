@@ -49,6 +49,16 @@
   }
 }
 
+/* Matches ::selection so attached text reads as a live selection; kept as separate rules so browsers without ::highlight still apply ::selection. */
+::selection { background-color: rgba(9, 105, 218, 0.25); }
+::highlight(chat-selection) { background-color: rgba(9, 105, 218, 0.25); }
+::highlight(chat-selection-strong) { background-color: rgba(9, 105, 218, 0.25); text-decoration: underline 2px; }
+@media (prefers-color-scheme: dark) {
+  ::selection { background-color: rgba(56, 139, 253, 0.4); }
+  ::highlight(chat-selection) { background-color: rgba(56, 139, 253, 0.4); }
+  ::highlight(chat-selection-strong) { background-color: rgba(56, 139, 253, 0.4); text-decoration: underline 2px; }
+}
+
 @media (prefers-color-scheme: light) {
   :root {
     /* GitHub Primer light diff palette */
@@ -142,16 +152,6 @@ body { margin: 0; color: var(--fg); background: var(--bg); }
 .drawer-error-actions button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-subtle); color: inherit; cursor: pointer; font: inherit; }
 .drawer-error-actions button:hover { background: var(--border-muted); }
 
-/* Inline Claude response card. Used under the review footer + inline composer. */
-.ai-response-card { margin-top: 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--bg-subtle); padding: 10px 12px; }
-.ai-response-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-.ai-response-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
-.ai-response-dismiss { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 1.1rem; padding: 0 4px; line-height: 1; }
-.ai-response-dismiss:hover { color: var(--fg); }
-.ai-response-loading { display: flex; justify-content: center; padding: 16px 0; }
-.ai-response-body { color: var(--fg); max-height: 60vh; overflow: auto; font-size: 14px; line-height: 1.5; word-wrap: break-word; }
-.ai-response-error { margin: 0; color: var(--err, #cf6679); font-size: 0.9rem; white-space: pre-wrap; }
-.ai-response-note { margin: 6px 0 0; color: var(--muted); font-size: 0.8rem; font-style: italic; }
 /* Ask-Claude button visual cue — slightly distinct from publish buttons. */
 .btn-ask-ai { border: 1px solid var(--accent) !important; color: var(--accent) !important; background: transparent !important; }
 .btn-ask-ai:hover:not(:disabled) { background: var(--bg-subtle) !important; }
@@ -168,75 +168,6 @@ body { margin: 0; color: var(--fg); background: var(--bg); }
 .btn-rebase:hover:not(:disabled) { background: rgba(88, 166, 255, 0.12) !important; }
 .btn-rebase:disabled { opacity: 0.7; cursor: progress; }
 
-/* Inline local Claude thread — rendered on the diff, anchored to a line range.
- * Persisted per (PR, anchor), never sent to GitHub. Multi-turn.
- *
- * Layout: turn cards span the FULL width of the diff column. The wrapping
- * .thread-stack normally has tinted padding (red/green for delete/add) — when
- * the stack is purely a local Claude thread (no GitHub thread-card siblings),
- * we strip that padding + tint so nothing leaks around the cards.
- *
- * Per-turn accent stripes (3px on the left) remain: blue for Claude, grey for
- * You. */
-.thread-stack:has(.local-ai-thread):not(:has(.thread-card)) {
-  background: var(--bg);
-  padding: 0;
-  border-top: none;
-  border-bottom: none;
-}
-.local-ai-thread { margin: 0; padding: 0; background: var(--bg); border: none; border-radius: 0; }
-.local-ai-thread-header { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 6px; }
-.local-ai-thread-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); font-weight: 600; }
-.local-ai-thread-anchor { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.75rem; color: var(--muted); margin-right: auto; }
-.local-ai-thread-dismiss { background: transparent; border: 1px solid var(--border); color: var(--muted); cursor: pointer; font-size: 1.05rem; line-height: 1; padding: 2px 8px; border-radius: 4px; }
-.local-ai-thread-dismiss:hover { color: var(--fg); background: var(--bg-subtle); }
-/* Turn cards: flush with the diff edges, separated only by an 8px vertical gap. */
-.local-ai-thread-turns { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
-.local-ai-thread-turn { padding: 8px 14px; border-radius: 0; border: 0; background: var(--bg-subtle); border-left: 3px solid transparent; }
-.local-ai-thread-turn-user { border-left-color: var(--muted); }
-.local-ai-thread-turn-ai { border-left-color: var(--accent); }
-.local-ai-thread-turn-header { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
-.local-ai-thread-turn-body { color: var(--fg); margin: 0; font-size: 0.9rem; line-height: 1.5; }
-.local-ai-thread-turn-user-body { white-space: pre-wrap; word-break: break-word; }
-.local-ai-thread-turn-loading { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 2px 0; }
-.local-ai-thread-turn-error { color: var(--err, #cf6679); margin: 0; white-space: pre-wrap; font-size: 0.9rem; }
-.local-ai-thread-turn-note { margin: 4px 0 0; color: var(--muted); font-size: 0.75rem; font-style: italic; }
-/* Input: also flush, top border to separate from the last turn. Send button sits in a small right-aligned inset. */
-.local-ai-thread-input { padding: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; }
-.local-ai-thread-input textarea { width: 100%; min-height: 50px; padding: 6px 12px; border-top: 1px solid var(--border); border-left: 0; border-right: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: inherit; font: inherit; resize: vertical; box-sizing: border-box; }
-.local-ai-thread-input textarea:focus { outline: 2px solid var(--accent); outline-offset: -2px; border-color: transparent; }
-.local-ai-thread-input-actions { display: flex; justify-content: flex-end; padding: 0 12px; }
-
-/* Pinned multi-turn Claude chat panel — sits above the diff Conversations
- * section. Persisted per PR across drawer close + navigation.
- *
- * Same full-width treatment as the inline LocalAIThread: the outer panel
- * has no border/background/border-radius; each turn card is the visible
- * content and reaches edge-to-edge with the drawer's content column. Per-turn
- * accent stripe (3px on the left) — blue for Claude, grey for You. */
-.ai-chat-panel { margin: 12px 0; padding: 0; background: var(--bg); border: none; border-radius: 0; }
-.ai-chat-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px; }
-.ai-chat-header h3 { margin: 0; font-size: 0.95rem; color: var(--fg); }
-.ai-chat-count { color: var(--muted); font-weight: 400; font-size: 0.85rem; margin-left: 6px; }
-.ai-chat-clear { background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); padding: 4px 10px; font: inherit; cursor: pointer; font-size: 0.85rem; }
-.ai-chat-clear:hover { background: var(--bg-subtle); color: var(--fg); }
-/* Turn cards: flush with the drawer column edges, just an 8px vertical gap between them. */
-.ai-chat-turns { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
-.ai-chat-turn { padding: 8px 14px; border-radius: 0; border: 0; background: var(--bg-subtle); border-left: 3px solid transparent; }
-.ai-chat-turn-user { border-left-color: var(--muted); }
-.ai-chat-turn-ai { border-left-color: var(--accent); }
-.ai-chat-turn-header { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
-.ai-chat-turn-body { color: var(--fg); margin: 0; line-height: 1.5; }
-.ai-chat-turn-user-body { white-space: pre-wrap; word-break: break-word; }
-.ai-chat-turn-loading { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 4px 0; }
-.ai-chat-turn-error { color: var(--err, #cf6679); margin: 0; white-space: pre-wrap; }
-.ai-chat-turn-note { margin: 6px 0 0; color: var(--muted); font-size: 0.8rem; font-style: italic; }
-/* Input: also flush. Textarea has top + bottom borders to separate it from the last turn. Send sits right-aligned with a small inset. */
-.ai-chat-input { padding: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; }
-.ai-chat-input textarea { width: 100%; min-height: 60px; padding: 8px 12px; border-top: 1px solid var(--border); border-left: 0; border-right: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: inherit; font: inherit; resize: vertical; box-sizing: border-box; }
-.ai-chat-input textarea:focus { outline: 2px solid var(--accent); outline-offset: -2px; border-color: transparent; }
-.ai-chat-input-actions { display: flex; justify-content: flex-end; padding: 0 12px; }
-
 /* Per-row Claude indicator on the PR list. */
 /* Icon-only Claude badge — sized to match the other 16-ish px row badges
  * (CiBadge, gh-status-approved-icon) so the trailing cluster reads as a row
@@ -249,6 +180,8 @@ body { margin: 0; color: var(--fg); background: var(--bg); }
 .claude-badge-loading { color: #d97757; }
 .claude-badge-success { color: #d97757; }
 .claude-badge-error { color: var(--err, #cf6679); }
+.claude-badge-unread { color: #d97757; position: relative; }
+.claude-badge-dot { position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .claude-badge-spinner { width: 9px; height: 9px; border-width: 1.5px; margin: 0; }
 /* Rebase in-flight indicator — renders in the branch-state cluster next
  * to ConflictBadge. Uses the same blue as the .btn-rebase footer button
@@ -279,13 +212,17 @@ body { margin: 0; color: var(--fg); background: var(--bg); }
 .add-pr-bar textarea { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; font: inherit; resize: vertical; min-height: 38px; box-sizing: border-box; }
 .add-pr-bar-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .add-pr-bar-remove-approved { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-subtle); color: var(--muted); cursor: pointer; font: inherit; }
-.add-local-branch-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.add-local-branch-row select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-subtle); color: inherit; font: inherit; }
-.add-local-branch-row input { flex: 1 1 320px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
 .add-pr-bar-remove-approved:hover:not(:disabled) { background: var(--border-muted); color: var(--fg); }
 .add-pr-bar-remove-approved:disabled { opacity: 0.4; cursor: not-allowed; }
 .add-pr-bar-hint { color: var(--muted); font-size: 0.85rem; margin: 0; }
 .add-pr-bar-hint kbd { padding: 1px 4px; border: 1px solid var(--border); border-radius: 3px; font-size: 0.8em; }
+/* Inline notice + repo picker for the "bare refs → [repo ▼]" case.
+ * Warns the user before they commit that bare `#N` refs are landing
+ * in the fallback repo, and lets them flip attribution in one click. */
+.add-pr-bar-default-notice { color: var(--warn, #d29922); }
+.add-pr-bar-default-notice code { background: var(--bg-subtle); padding: 1px 4px; border-radius: 3px; font-size: 0.85em; }
+.add-pr-bar-repo-picker { margin-left: 2px; padding: 0 2px; font-size: 0.85em; color: var(--fg); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 3px; cursor: pointer; }
+.add-pr-bar-repo-picker:hover { border-color: var(--fg); }
 /* :not(.ci-badge):not(.gh-status) — the pill badges (CiBadge, ConflictBadge,
  * GhStatusBadge) carry their own padding/border/color/radius and must NOT
  * pick up this catch-all when they happen to render as a <button> inside
@@ -482,6 +419,15 @@ button.ci-badge { cursor: pointer; }
 .pr-row-copy:hover { background: var(--bg-subtle); color: var(--fg); }
 .pr-row-copy svg { display: block; flex-shrink: 0; }
 .pr-row-copy-copied { color: var(--ok); border-color: var(--ok); }
+
+/* Fresh-eyes "eye" icon: shares the 22px square shape with the copy /
+ * auto-merge buttons so the trailing action cluster stays uniform.
+ * Idle → subtle muted eye; hover brightens; while the label add is
+ * in flight the button dims + cursor stays consistent. */
+.pr-row-fresh-eyes { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; transition: color 80ms, background-color 80ms; }
+.pr-row-fresh-eyes:hover:not(:disabled) { background: var(--bg-subtle); color: var(--fg); }
+.pr-row-fresh-eyes svg { display: block; flex-shrink: 0; }
+.pr-row-fresh-eyes-running { opacity: 0.55; cursor: progress; }
 /* PR-list row: 22×22 — slightly smaller to sit alongside the badges. */
 .pr-row-automerge { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--ok); border-radius: 5px; background: transparent; color: var(--ok); cursor: pointer; }
 .pr-row-automerge:hover { background: rgba(31, 136, 61, 0.12); }
@@ -557,7 +503,8 @@ button.ci-badge { cursor: pointer; }
  * rainbow fill while you're in a meeting (or within 5 min of it starting),
  * rainbow border 5–30 min out, muted accent later today, dim green when
  * there's nothing left today. */
-.next-meeting-fab { position: fixed; z-index: 70; height: 44px; padding: 0 14px 0 12px; border-radius: 22px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: grab; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; user-select: none; touch-action: none; transition: background 80ms, color 80ms, border-color 80ms, box-shadow 80ms; }
+/* Stacked (clock over countdown) and as narrow as the notes FAB so it can sit in the left gutter beside a full-width drawer. */
+.next-meeting-fab { position: fixed; z-index: 70; box-sizing: border-box; width: 44px; min-height: 60px; padding: 8px 0; border-radius: 22px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: grab; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: inherit; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; user-select: none; touch-action: none; transition: background 80ms, color 80ms, border-color 80ms, box-shadow 80ms; }
 .next-meeting-fab:hover { background: var(--bg-subtle); }
 .next-meeting-fab-dragging { cursor: grabbing; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); transition: none; }
 .next-meeting-fab-label { line-height: 1; }
@@ -684,27 +631,6 @@ button.ci-badge { cursor: pointer; }
 .issues-panel-error { color: var(--err, #cf6679); font-size: 0.85rem; margin: 4px 0; }
 .issues-panel-empty { color: var(--muted); font-size: 0.9rem; margin: 8px 0; text-align: center; }
 .issues-panel-hint { color: var(--muted); font-size: 0.75rem; margin: 8px 0 0; text-align: right; }
-/* Issues tab — full-width list mirroring the PR list visual chrome so the
- * Issues tab feels like a sibling of the PR tabs. Click → opens the
- * IssueDrawer with the rendered body. */
-.issues-tab { display: block; }
-.issue-list { list-style: none; padding: 0; margin: 8px 0 32px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.issue-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
-.issue-row:last-child { border-bottom: none; }
-.issue-row:hover { background: var(--bg-subtle); }
-/* Pinned rows get a faint tint and a left-edge accent stripe so they read
- * as elevated above the rest without taking up extra layout. */
-.issue-row-pinned { background: rgba(88, 166, 255, 0.06); box-shadow: inset 3px 0 0 var(--accent); }
-.issue-row-pinned:hover { background: rgba(88, 166, 255, 0.12); }
-/* Pin toggle: hidden until hover for unpinned rows so the list stays calm,
- * always visible (and accent-coloured) for pinned ones. */
-.issue-pin-button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity 80ms, color 80ms, border-color 80ms; }
-.issue-row:hover .issue-pin-button { opacity: 1; }
-.issue-pin-button:hover { color: var(--fg); }
-/* Active = pinned. Soft accent wash behind the pin so the icon reads as
- * "filled in" rather than just a recolored outline. */
-.issue-pin-active { opacity: 1 !important; background: rgba(88, 166, 255, 0.15) !important; color: var(--accent) !important; border-color: var(--accent) !important; }
-.issue-pin-button svg { display: block; }
 /* Issue drawer — reuses .drawer chrome with a slightly different state pill. */
 .issue-state-badge { font-size: 0.75rem; padding: 2px 9px; border-radius: 999px; border: 1px solid currentColor; font-weight: 500; }
 .issue-state-open { color: #3fb950; }
@@ -842,7 +768,8 @@ a.issue-comment-when:hover { text-decoration: underline; }
 .ci-checks-header-actions { display: inline-flex; align-items: center; gap: 8px; }
 .drawer.ci-checks-drawer .drawer-close.ci-checks-header-close { position: static; top: auto; right: auto; }
 .ci-checks-header-row h2 { margin: 0; font-size: 18px; line-height: 1.2; }
-.ci-checks-fix-ci { font-size: 12px !important; padding: 4px 12px !important; }
+.ci-checks-fix-ci,
+.ci-checks-rebase { font-size: 12px !important; padding: 4px 12px !important; }
 .ci-checks-summary { margin: 0; font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .ci-checks-summary-failure { color: #f85149; font-weight: 600; }
 .ci-checks-summary-success { color: #3fb950; font-weight: 600; }
@@ -973,6 +900,19 @@ a.bk-chip-success:hover { background: rgba(63, 185, 80, 0.08); }
 .issues-list-label { font-size: 0.7rem; padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); background: var(--bg-subtle); }
 .issues-list-label-more { font-size: 0.7rem; color: var(--muted); align-self: center; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 70vw; min-width: 720px; background: var(--bg); border-left: 1px solid var(--border); box-shadow: -8px 0 32px rgba(0,0,0,0.18); overflow: auto; overscroll-behavior: contain; padding: 16px 24px 120px; z-index: 11; }
+/* Review drawer: the <aside> is a non-scrolling grid; `.drawer-main` is the
+ * scroller (keeps the old padding) and `.drawer-chat` the optional right
+ * column. With chat open the drawer leaves a 48px backdrop strip on the left
+ * (still click-to-close) and `--chat-w` sizes the chat column. */
+.drawer.review-drawer { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; padding: 0; }
+.drawer.drawer-chat-open { width: calc(100vw - 48px); }
+.drawer.review-drawer.drawer-chat-open { grid-template-columns: minmax(0, 1fr) var(--chat-w); }
+.drawer-main { position: relative; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 24px 120px; }
+.drawer-chat { position: relative; min-width: 0; min-height: 0; height: 100%; border-left: 1px solid var(--border); }
+.drawer-chat-resize { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; z-index: 2; }
+.drawer-chat-resize:hover { background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+body.drawer-chat-resizing { cursor: col-resize; user-select: none; }
+.drawer-main .pr-header { padding-right: 100px; }
 /* The close × and refresh both sit in the top-right corner, same visual weight,
  * with a small gap between. Both use the same hit-target size, same border,
  * same background.
@@ -989,6 +929,7 @@ a.bk-chip-success:hover { background: rgba(63, 185, 80, 0.08); }
 /* Per-PR refresh button — sibling of the close ×, same size, 8px gap. */
 .drawer .drawer-refresh { position: absolute; top: 12px; right: 52px; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--fg); cursor: pointer; }
 .drawer .drawer-refresh:hover:not(:disabled) { background: var(--bg-subtle); }
+.drawer .drawer-refresh.drawer-refresh-corner { right: 16px; }
 .drawer .drawer-refresh:disabled { opacity: 0.5; cursor: default; }
 .drawer .drawer-refresh svg { display: block; flex-shrink: 0; }
 .drawer-refresh-spinner { width: 16px; height: 16px; border-width: 2px; margin: 0; }
@@ -1094,6 +1035,34 @@ a.bk-chip-success:hover { background: rgba(63, 185, 80, 0.08); }
 .conversation-message-header .person-icon { color: var(--muted); flex-shrink: 0; }
 .avatar { border-radius: 50%; flex-shrink: 0; display: inline-block; vertical-align: middle; background: var(--bg-subtle); }
 .conversation-message-header time { color: var(--muted); font-size: 0.8rem; }
+.conversation-message-header a { text-decoration: none; }
+.conversation-message-header a:hover time { color: var(--fg); }
+
+/* Small "Copy link" button that rides next to a comment's timestamp.
+ * Shared by ConversationsList (thread comments) and ReviewSummaryList
+ * (PR-body comments). Opacity climbs on hover so it stays out of the
+ * way but is obvious the second you're looking for it. */
+.copy-link-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 2px;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.55;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+}
+.copy-link-btn:hover { background: var(--bg-subtle); }
+.copy-link-btn-copied { color: var(--ok); opacity: 1; }
+.conversation-message-header .copy-link-btn,
+.review-summary-header .copy-link-btn,
+.thread-message-author .copy-link-btn { margin-left: 4px; }
+.copy-link-btn:hover { opacity: 1; color: var(--fg); }
+.copy-link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .conversation-message p { margin: 0; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
 .conversation-reply { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-muted); }
 .conversation-reply textarea { width: 100%; min-height: 56px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-subtle); color: inherit; font: inherit; box-sizing: border-box; }
@@ -1187,7 +1156,9 @@ a.bk-chip-success:hover { background: rgba(63, 185, 80, 0.08); }
 .inline-editor-actions .btn-primary, .review-footer-actions .btn-primary { background: var(--ok); border-color: var(--ok); color: #ffffff; }
 .inline-editor-actions .btn-primary:hover:not(:disabled), .review-footer-actions .btn-primary:hover:not(:disabled) { background: var(--ok-hover); border-color: var(--ok-hover); }
 .review-footer-heading { margin: 0 0 8px; font-size: 0.95rem; color: var(--muted); }
-.review-footer { position: fixed; bottom: 0; right: 0; width: 70vw; min-width: 720px; background: var(--bg); border-top: 1px solid var(--border); padding: 12px 24px; box-shadow: 0 -4px 12px rgba(0,0,0,0.06); }
+.review-footer { position: fixed; box-sizing: border-box; bottom: 0; right: 0; width: 70vw; min-width: 720px; background: var(--bg); border-top: 1px solid var(--border); padding: 12px 24px; box-shadow: 0 -4px 12px rgba(0,0,0,0.06); }
+/* Chat open: span the main column only (drawer starts 48px from the left). */
+.drawer-chat-open .review-footer { right: var(--chat-w); left: 48px; width: auto; min-width: 0; }
 .review-footer textarea { width: 100%; min-height: 60px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; }
 .review-footer-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
 .review-footer-actions button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
@@ -1201,19 +1172,22 @@ a.bk-chip-success:hover { background: rgba(63, 185, 80, 0.08); }
 .modal { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; min-width: 320px; max-width: 480px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .modal-actions button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
-.error-toast { position: fixed; bottom: 12px; right: 12px; background: var(--danger); color: white; padding: 8px 12px; border-radius: 6px; z-index: 60; display: flex; align-items: center; gap: 8px; }
+/* Toasts sit in a narrow column just right of the FAB gutter, lifted above the review footer's buttons when a drawer is open. */
+:root { --toast-left: 56px; --toast-max-w: 280px; --toast-bottom: calc(var(--review-footer-h, 0px) + 12px); }
+.error-toast { position: fixed; bottom: var(--toast-bottom); left: var(--toast-left); max-width: var(--toast-max-w); box-sizing: border-box; background: var(--danger); color: white; padding: 6px 10px; border-radius: 6px; z-index: 60; display: flex; align-items: center; gap: 6px; font-size: 0.8rem; line-height: 1.35; word-break: break-word; }
 .error-toast button { background: transparent; border: none; color: white; cursor: pointer; font-size: 1.2rem; line-height: 1; }
 
 /* Stacked notification toasts (success/error/info on review submit, etc.) */
-.toast-stack { position: fixed; bottom: 20px; left: 76px; z-index: 80; display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 420px; }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4); border: 1px solid; min-width: 240px; font-size: 0.9rem; animation: toast-in 160ms ease-out; }
+.toast-stack { position: fixed; bottom: var(--toast-bottom); left: var(--toast-left); z-index: 80; display: flex; flex-direction: column; gap: 6px; pointer-events: none; max-width: var(--toast-max-w); }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); border: 1px solid; font-size: 0.8rem; animation: toast-in 160ms ease-out; }
 .toast-success { background: rgba(31, 136, 61, 0.20); border-color: var(--ok); color: var(--fg); }
 .toast-error { background: rgba(248, 81, 73, 0.18); border-color: var(--danger); color: var(--fg); }
 .toast-info { background: var(--bg-subtle); border-color: var(--border); color: var(--fg); }
-.toast-message { flex: 1; line-height: 1.4; word-break: break-word; }
-.toast-dismiss { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 1.1rem; line-height: 1; padding: 0 2px; }
+.toast-message { flex: 1; line-height: 1.35; word-break: break-word; }
+.toast-dismiss { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 2px; }
 .toast-dismiss:hover { color: var(--fg); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.toast-check { position: fixed; bottom: var(--toast-bottom); left: var(--toast-left); z-index: 80; color: var(--ok); display: inline-flex; animation: toast-in 160ms ease-out; pointer-events: none; }
 .auth-banner { background: rgba(239, 68, 68, 0.12); border: 1px solid var(--danger); color: var(--danger); padding: 8px 12px; border-radius: 6px; margin: 8px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .auth-banner button { padding: 4px 8px; font-size: 0.85rem; border: 1px solid var(--danger); background: transparent; color: var(--danger); border-radius: 4px; cursor: pointer; }
 .empty { color: var(--muted); padding: 16px 0; }
@@ -1478,3 +1452,247 @@ a.bk-chip-success:hover { background: rgba(63, 185, 80, 0.08); }
 }
 .add-pr-modal-close:hover { color: var(--fg); }
 .add-pr-modal-hint { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+
+/* PR chat panel: fills its container (header, scrolling list, pinned composer) */
+.pr-chat-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); }
+.pr-chat-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px; flex: 0 0 auto; }
+.pr-chat-header h3 { margin: 0; font-size: 0.95rem; color: var(--fg); }
+.pr-chat-count { color: var(--muted); font-weight: 400; font-size: 0.85rem; margin-left: 6px; }
+.pr-chat-header-actions { display: flex; align-items: center; gap: 6px; }
+.pr-chat-clear, .pr-chat-close, .pr-chat-retry, .pr-chat-stop { background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); padding: 4px 10px; font: inherit; cursor: pointer; font-size: 0.85rem; }
+.pr-chat-clear:hover, .pr-chat-close:hover, .pr-chat-retry:hover, .pr-chat-stop:hover { background: var(--bg-subtle); color: var(--fg); }
+.pr-chat-close { padding: 2px 8px; font-size: 1.1rem; line-height: 1.2; }
+.pr-chat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.pr-chat-empty { margin: 0; padding: 16px 14px; color: var(--muted); line-height: 1.5; }
+.pr-chat-turns { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.pr-chat-divider { padding: 6px 14px; margin-bottom: 8px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.pr-chat-turn { padding: 8px 14px; background: var(--bg-subtle); border-left: 3px solid transparent; }
+.pr-chat-turn-user { border-left-color: var(--muted); }
+.pr-chat-turn-ai { border-left-color: var(--accent); }
+.pr-chat-turn-header { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+.pr-chat-turn-body { color: var(--fg); margin: 0; line-height: 1.5; }
+.pr-chat-turn-user-body { white-space: pre-wrap; word-break: break-word; }
+/* The chat column is narrow: wrap code, tables and long paths instead of scrolling sideways. */
+.pr-chat-list { overflow-x: hidden; }
+.pr-chat-turn-body { overflow-wrap: anywhere; min-width: 0; }
+.pr-chat-turn-body pre { white-space: pre-wrap; overflow-x: hidden; }
+.pr-chat-turn-body pre code { white-space: inherit; }
+.pr-chat-turn-body table { display: table; table-layout: fixed; width: 100%; overflow: visible; }
+.pr-chat-turn-body th, .pr-chat-turn-body td { padding: 4px 6px; overflow-wrap: anywhere; }
+.pr-chat-turn-body img { max-width: 100%; height: auto; }
+.pr-chat-turn-loading { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 4px 0; }
+.pr-chat-turn-error-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pr-chat-turn-error { color: var(--err, #cf6679); margin: 0; white-space: pre-wrap; }
+.pr-chat-tools { margin: 0 0 6px; color: var(--muted); font-size: 0.85rem; }
+.pr-chat-tools summary { cursor: pointer; }
+.pr-chat-tools ul { margin: 4px 0 0; padding-left: 18px; }
+.pr-chat-tool-summary { color: var(--muted); word-break: break-all; }
+.pr-chat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.pr-chat-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--muted); font-size: 0.8rem; }
+.pr-chat-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-chat-chip-remove { background: transparent; border: 0; color: var(--muted); cursor: pointer; padding: 0 2px; font: inherit; line-height: 1; }
+.pr-chat-chip-remove:hover { color: var(--fg); }
+.pr-chat-composer { flex: 0 0 auto; padding: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); }
+.pr-chat-pending { padding: 0 12px; margin-bottom: 0; }
+.pr-chat-composer textarea { width: 100%; min-height: 60px; padding: 8px 12px; border-top: 1px solid var(--border); border-left: 0; border-right: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: inherit; font: inherit; resize: vertical; box-sizing: border-box; }
+.pr-chat-composer textarea:focus { outline: 2px solid var(--accent); outline-offset: -2px; border-color: transparent; }
+.pr-chat-composer-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 12px; }
+
+/* Issues tab */
+.issues2-tab { display: block; }
+.issues2-add { display: flex; gap: 8px; margin-bottom: 12px; }
+.issues2-add-input { flex: 1; background: var(--bg-subtle); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+.issues2-add-btn { background: var(--bg-subtle); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.issues2-error { color: #f85149; font-size: 12px; margin: 4px 0; }
+.issues2-list, .issue-tree, .issue-tree-children { list-style: none; margin: 0; padding: 0; }
+.issues2-row-wrap { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; background: var(--bg-subtle); }
+.issues2-row { display: flex; align-items: center; gap: 4px; padding: 6px 8px; }
+.issues2-toggle, .issues2-unpin { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px; display: inline-flex; }
+.issues2-main { flex: 1; display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
+.issues2-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issues2-repo { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.issues2-progress { margin-left: auto; width: 100px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; flex: none; }
+.issues2-progress-fill { display: block; height: 100%; background: var(--ok); }
+.issues2-count { color: var(--muted); font-size: 12px; white-space: nowrap; min-width: 52px; text-align: right; }
+.issues2-tree { padding: 4px 12px 10px 28px; border-top: 1px solid var(--border); }
+.issue-tree-children { padding-left: 18px; border-left: 1px solid var(--border); margin-left: 7px; }
+.issue-tree-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
+.issue-tree-row:hover { background: var(--bg); }
+.issue-tree-row-selected { background: var(--bg); outline: 1px solid var(--accent); }
+.issue-tree-ring { width: 12px; height: 12px; border-radius: 50%; flex: none; background: conic-gradient(var(--ok) var(--pct, 0%), var(--border) 0); -webkit-mask: radial-gradient(circle, transparent 3px, #000 4px); mask: radial-gradient(circle, transparent 3px, #000 4px); }
+.issue-tree-ring-closed { background: var(--ok); }
+.issue-tree-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue-tree-count { color: var(--muted); font-size: 12px; }
+.issue-tree-pr { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+.issue-tree-pr-icon { display: inline-flex; }
+.issue-tree-pr-open { color: var(--ok); }
+.issue-tree-pr-merged { color: #a371f7; }
+.issue-tree-pr-closed { color: #f85149; }
+.issue-tree-ci { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--muted); }
+.issue-tree-ci-success { background: var(--ok); }
+.issue-tree-ci-failure { background: #f85149; }
+.issue-tree-ci-pending { background: #d29922; }
+.issue-tree-truncated { color: var(--muted); font-size: 11px; padding-left: 20px; }
+
+/* Issue workspace — full-screen tracker view (tree | GitHub-style issue | chat).
+ * Sits under the PR drawer (backdrop 10, drawer 11) so a PR opened from it stacks on top. */
+.issue-workspace { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: var(--bg); }
+.issue-workspace-header { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); flex: none; }
+.issue-workspace-crumb { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue-workspace-close { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--fg); cursor: pointer; flex: none; }
+.issue-workspace-close:hover { background: var(--bg-subtle); }
+.issue-workspace-refresh { margin-right: 6px; }
+.danger-team-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 20px; white-space: nowrap; color: #d29922; border: 1px solid rgba(210, 153, 34, 0.6); background: rgba(210, 153, 34, 0.15); cursor: copy; }
+.danger-team-chip:hover { background: rgba(210, 153, 34, 0.25); }
+.danger-approval { border: 1px solid rgba(210, 153, 34, 0.6); background: rgba(210, 153, 34, 0.12); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; }
+.danger-approval h3 { margin: 0 0 6px; font-size: 14px; }
+.danger-approval h3 .src { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+.danger-approval-team { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0; }
+.danger-approval-team .name { font-weight: 600; }
+.danger-approval-channel { background: none; border: none; padding: 0; color: var(--accent); cursor: copy; font: inherit; }
+.danger-approval-channel:hover { text-decoration: underline; }
+.danger-approval details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 4px; }
+.danger-approval details ul { margin: 4px 0; padding-left: 18px; max-height: 140px; overflow: auto; font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
+.danger-approval-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.danger-approval-actions .copied { color: var(--ok); font-size: 12px; }
+.issue-workspace-refresh.is-loading svg { animation: issue-refresh-spin 0.9s linear infinite; }
+@keyframes issue-refresh-spin { to { transform: rotate(360deg); } }
+.issue-workspace-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr) var(--chat-w); grid-template-rows: minmax(0, 1fr); }
+.issue-workspace-tree { min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 8px; border-right: 1px solid var(--border); background: var(--bg-subtle); }
+.issue-workspace-main { min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 24px 32px 120px; }
+
+/* GitHub issue page look-alike. */
+.gh-issue { max-width: 1012px; margin: 0 auto; }
+.gh-muted { color: var(--muted); }
+.gh-issue-header { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.gh-issue-title { margin: 0 0 8px; font-size: 32px; font-weight: 400; line-height: 1.25; word-wrap: break-word; }
+.gh-issue-number { color: var(--muted); font-weight: 300; text-decoration: none; }
+.gh-issue-number:hover { color: var(--accent); }
+.gh-issue-subhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gh-state { display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 2em; color: #fff; font-size: 14px; font-weight: 500; line-height: 20px; }
+.gh-state-open { background: #1f883d; }
+.gh-state-closed { background: #8250df; }
+.gh-issue-meta { margin: 0; color: var(--muted); font-size: 14px; }
+.gh-issue-meta strong { color: var(--fg); }
+.gh-timeline { position: relative; display: flex; flex-direction: column; gap: 16px; }
+.gh-timeline::before { content: ''; position: absolute; top: 0; bottom: 0; left: 72px; width: 2px; background: var(--border-muted); z-index: 0; }
+.gh-timeline-item { position: relative; z-index: 1; display: flex; gap: 16px; align-items: flex-start; }
+.gh-timeline-avatar { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.gh-comment { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.gh-comment-header { padding: 8px 16px; font-size: 14px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; }
+.gh-issue-body .gh-comment { border-color: rgba(9, 105, 218, 0.4); }
+.gh-issue-body .gh-comment-header { background: rgba(9, 105, 218, 0.08); border-bottom-color: rgba(9, 105, 218, 0.4); }
+.gh-comment-body { padding: 16px; font-size: 14px; line-height: 1.5; overflow-wrap: break-word; }
+.issue-draft-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.issue-draft-bar-active { justify-content: space-between; background: rgba(210, 153, 34, 0.12); }
+.issue-draft-label { color: var(--fg); }
+.issue-draft-actions { display: inline-flex; gap: 6px; }
+.issue-draft-btn { padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-subtle); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.issue-draft-btn:hover:not(:disabled) { background: var(--border-muted); }
+.issue-draft-btn-primary { border-color: var(--ok); color: var(--ok); }
+.issue-draft-conflict, .issue-draft-error { flex-basis: 100%; display: flex; align-items: center; gap: 8px; color: var(--err, #f85149); }
+.issue-draft-editor { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.issue-draft-editor textarea { box-sizing: border-box; width: 100%; min-height: 360px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: inherit; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+.issue-draft-editor .issue-draft-actions { justify-content: flex-end; }
+.gh-subissues { position: relative; z-index: 1; margin-left: 56px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.gh-subissues-header { display: flex; align-items: center; gap: 8px; padding: 8px 16px; font-size: 14px; border-bottom: 1px solid var(--border); }
+.gh-subissues-bar { width: 80px; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.gh-subissues-bar span { display: block; height: 100%; background: #8250df; }
+.gh-counter { display: inline-block; padding: 0 6px; min-width: 20px; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; border-radius: 2em; background: var(--bg-subtle); border: 1px solid var(--border); color: var(--fg); }
+.gh-subissues-list { list-style: none; margin: 0; padding: 0; }
+.gh-subissues-list li + li { border-top: 1px solid var(--border-muted); }
+.gh-subissue { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: none; border: 0; color: var(--fg); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.gh-subissue:hover { background: var(--bg-subtle); }
+.gh-subissue-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.gh-subissue-state { display: inline-flex; flex: none; }
+.gh-subissue-open { color: #1f883d; }
+.gh-subissue-closed { color: #8250df; }
+.gh-composer-input { display: block; box-sizing: border-box; width: calc(100% - 16px); min-height: 100px; margin: 8px; padding: 8px; font: inherit; font-size: 14px; color: var(--fg); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 6px; resize: vertical; }
+.gh-composer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 8px 8px; }
+.gh-composer-error { color: var(--danger); font-size: 12px; margin-right: auto; }
+.gh-btn-primary { padding: 5px 16px; font: inherit; font-size: 14px; font-weight: 500; color: #fff; background: var(--ok); border: 1px solid rgba(31, 35, 40, 0.15); border-radius: 6px; cursor: pointer; }
+.gh-btn-primary:hover:not(:disabled) { background: var(--ok-hover); }
+.gh-btn-primary:disabled { opacity: 0.5; cursor: default; }
+
+/* Live PR marker inserted after each PR link in rendered issue HTML. */
+.pr-live { display: inline-flex; align-items: center; gap: 3px; margin-left: 3px; vertical-align: -2px; }
+.pr-live-icon { display: inline-flex; }
+.pr-live-icon svg { display: block; }
+.pr-live-open { color: #1f883d; }
+.pr-live-draft { color: var(--muted); }
+.pr-live-merged { color: #8250df; }
+.pr-live-closed { color: #cf222e; }
+.pr-live-ci { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--muted); }
+.pr-live-ci-success { background: var(--ok); }
+.pr-live-ci-failure { background: #cf222e; }
+.pr-live-ci-pending { background: #d29922; }
+.issue-cell-start { padding: 1px 8px; font: inherit; font-size: 12px; color: var(--accent); background: transparent; border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.issue-cell-start:hover { background: rgba(9, 105, 218, 0.08); }
+.issue-cell-working { margin-left: 0; }
+.issue-cell-confirm { margin-top: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 220px; font-size: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 1px 3px rgba(31, 35, 40, 0.12); }
+.issue-cell-confirm-repo { display: flex; align-items: center; gap: 6px; }
+.issue-cell-confirm-repo select { flex: 1; min-width: 0; font: inherit; }
+.issue-cell-confirm-notes { display: flex; flex-direction: column; gap: 4px; }
+.issue-cell-confirm-notes textarea { font: inherit; min-width: 280px; resize: vertical; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.issue-cell-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.issue-cell-confirm-actions .gh-btn-primary { padding: 3px 10px; font-size: 12px; white-space: normal; }
+
+/* Chat | Jobs switch above the workspace chat pane. */
+.issue-workspace-chat { display: flex; flex-direction: column; }
+.issue-workspace-chat > .pr-chat-panel, .issue-workspace-jobs { flex: 1 1 auto; min-height: 0; height: auto; }
+.issue-workspace-pane-switch { display: flex; gap: 4px; padding: 8px 12px 0; flex: none; background: var(--bg); }
+.issue-workspace-pane-switch button { padding: 3px 10px; font: inherit; font-size: 0.85rem; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.issue-workspace-pane-switch button[aria-selected="true"] { color: var(--fg); border-color: var(--border); background: var(--bg-subtle); font-weight: 600; }
+.issue-workspace-jobs { overflow-y: auto; overflow-x: hidden; background: var(--bg); }
+.work-jobs { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
+.work-job { min-width: 0; padding: 8px 14px; background: var(--bg-subtle); border-left: 3px solid var(--accent); }
+.work-jobs-toolbar { display: flex; align-items: center; gap: 8px; justify-content: flex-end; margin-bottom: 8px; }
+.work-job-dismiss { margin-left: auto; background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 1.1rem; line-height: 1; padding: 0 4px; }
+.work-job-dismiss:hover { color: var(--fg); }
+.work-job-prompt { margin: 2px 0 6px; font-size: 0.85rem; }
+.work-job-prompt summary { cursor: pointer; color: var(--muted); }
+.work-job-prompt pre { margin: 6px 0 0; padding: 8px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 6px; font-size: 0.8rem; }
+.work-job-header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.work-job-label { min-width: 0; overflow-wrap: anywhere; }
+.work-job-repo { color: var(--muted); font-size: 0.8rem; margin-right: auto; }
+.work-job-state { padding: 0 7px; border-radius: 10px; font-size: 0.75rem; line-height: 18px; border: 1px solid var(--border); color: var(--muted); }
+.work-job-state-running, .work-job-state-writing { color: var(--accent); border-color: var(--accent); }
+.work-job-state-done { color: var(--ok); border-color: var(--ok); }
+.work-job-state-failed { color: var(--danger); border-color: var(--danger); }
+.work-job-log { min-width: 0; overflow-x: hidden; }
+.work-job-pr { display: inline-block; margin-top: 4px; font-weight: 600; overflow-wrap: anywhere; }
+
+.workers-tab { padding: 8px 0 24px; }
+.worker-queues { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; font-size: 0.9rem; margin-bottom: 8px; }
+.worker-queue { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-subtle); }
+.worker-heading { font-size: 1rem; margin: 16px 0 8px; }
+.worker-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; table-layout: fixed; }
+.worker-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 0.8rem; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.worker-table td { padding: 8px; border-bottom: 1px solid var(--border-muted); vertical-align: top; overflow: hidden; text-overflow: ellipsis; }
+.worker-row > td { white-space: nowrap; }
+.worker-row .worker-error { white-space: normal; }
+.worker-label { font-weight: 600; }
+.worker-cwd, .worker-muted { color: var(--muted); font-size: 0.8rem; }
+.worker-cwd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worker-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.worker-elapsed { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.worker-elapsed-warn { color: var(--danger); }
+.worker-error { color: var(--danger); font-size: 0.8rem; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.worker-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--muted); }
+.worker-dot-running { background: var(--accent); animation: worker-pulse 1.4s ease-in-out infinite; }
+.worker-dot-done { background: var(--ok); }
+.worker-dot-failed, .worker-dot-timeout { background: var(--danger); }
+.worker-status-failed, .worker-status-timeout { color: var(--danger); }
+.worker-status-done { color: var(--ok); }
+@keyframes worker-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .worker-dot-running { animation: none; } }
+.worker-row-clickable { cursor: pointer; }
+.worker-row-clickable:hover, .worker-row-open { background: var(--bg-subtle); }
+.worker-toggle { border: none; background: transparent; color: var(--muted); cursor: pointer; padding: 0 6px 0 0; font: inherit; }
+.worker-detail-row > td { background: var(--bg-subtle); padding: 0 8px 12px 28px; }
+.worker-detail { display: flex; flex-direction: column; gap: 8px; }
+.worker-log { max-height: 480px; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.worker-tools { list-style: none; margin: 6px 0; padding: 0; font-size: 0.8rem; color: var(--muted); }
+.worker-tools li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.worker-context { display: flex; flex-direction: column; gap: 4px; }
+.worker-cost { font-variant-numeric: tabular-nums; }

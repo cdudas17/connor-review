@@ -14,15 +14,164 @@ export class ApiCallError extends Error {
   }
 }
 
+export async function toApiError(res: Response): Promise<ApiCallError> {
+  let payload: { code?: string; message?: string } & Record<string, unknown> = {};
+  try { payload = await res.json(); } catch { /* ignore */ }
+  return new ApiCallError(payload.code ?? 'UNKNOWN', payload.message ?? res.statusText, res.status, payload);
+}
+
 async function call<T>(input: string, init?: RequestInit): Promise<T> {
   const res = await fetch(input, init);
-  if (!res.ok) {
-    let payload: { code?: string; message?: string } & Record<string, unknown> = {};
-    try { payload = await res.json(); } catch { /* ignore */ }
-    throw new ApiCallError(payload.code ?? 'UNKNOWN', payload.message ?? res.statusText, res.status, payload);
-  }
+  if (!res.ok) throw await toApiError(res);
   const contentType = res.headers.get('content-type') ?? '';
   return contentType.includes('application/json') ? (res.json() as Promise<T>) : ((await res.text()) as unknown as T);
+}
+
+export type PrRef = { owner: string; repo: string; number: number };
+
+/** A locally edited issue body not yet pushed to GitHub. */
+export interface IssueDraft {
+  body: string;
+  baseBody: string;
+  baseUpdatedAt: string | null;
+  savedAt: string;
+}
+export type CellAddress = { tableIndex: number; rowIndex: number; columnIndex: number };
+
+export interface TrackerSummary {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  updatedAt: string;
+  completed: number;
+  total: number;
+}
+
+export interface TrackerNode {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  state: 'open' | 'closed';
+  url: string;
+  completed: number;
+  total: number;
+  children: TrackerNode[];
+  truncated?: true;
+}
+
+export interface PrStatus {
+  state: 'merged' | 'open' | 'draft' | 'closed';
+  ci: 'success' | 'failure' | 'pending' | null;
+  title: string;
+  url: string;
+}
+
+export type WorkJobState = 'queued' | 'running' | 'writing' | 'done' | 'failed' | 'aborted';
+
+export type WorkJobEvent =
+  | { type: 'state'; state: WorkJobState }
+  | { type: 'delta'; text: string }
+  | { type: 'tool'; name: string; summary: string }
+  | { type: 'pr'; url: string; ref: PrRef }
+  | { type: 'error'; message: string };
+
+/** A work job as listed by the server (history lives on the stream, not here). */
+/** `githubTeam` for Danger's team format; `reviewers` for its per-reviewer format. */
+export interface DangerTeam { name: string; githubTeam?: string; reviewers?: string[]; slackChannel: string; files: string[] }
+
+/** Who Danger wants an approval from, for tooltips and request messages. */
+export function dangerApprover(t: DangerTeam): string {
+  return t.githubTeam ?? `a ${t.name} reviewer`;
+}
+/** Danger's "N approving reviews required" error: any N reviewers, owning team optional. */
+export interface DangerReviewsRequired { count: number; files: string[]; owners: string[]; channels: string[] }
+/** `approvalOnly`: Danger is the only failing check and its only errors are approval ones. */
+export interface DangerApproval { teams: DangerTeam[]; reviewsRequired?: DangerReviewsRequired; approvalOnly: boolean }
+
+export interface WorkJob {
+  id: string;
+  issue: PrRef;
+  cell: CellAddress;
+  rowLabel: string;
+  repo: { owner: string; repo: string };
+  state: WorkJobState;
+  createdAt: number;
+  prUrl?: string;
+  error?: string;
+  /** The exact prompt sent to claude. */
+  prompt?: string;
+}
+
+export interface StartWorkJobInput {
+  cell: CellAddress;
+  rowLabel: string;
+  rowText: string;
+  repo: { owner: string; repo: string };
+  repoPath: string;
+  notes?: string;
+}
+
+export type WorkerStatus = 'running' | 'done' | 'failed' | 'timeout' | 'aborted';
+
+/** One `claude -p` process the hub or the work runner spawned. */
+export interface WorkerInfo {
+  id: string;
+  kind: string;
+  label: string;
+  process: string;
+  status: WorkerStatus;
+  pid: number | null;
+  cwd: string | null;
+  model: string | null;
+  startedAt: number;
+  endedAt: number | null;
+  timeoutMs: number;
+  toolCount: number;
+  lastTool: { name: string; summary: string; at: number } | null;
+  costUsd: number | null;
+  error: string | null;
+  session?: { id: string; mode: 'new' | 'resume' } | null;
+}
+
+export type WorkerEvent =
+  | { seq: number; at: number; type: 'text'; text: string }
+  | { seq: number; at: number; type: 'tool'; name: string; summary: string };
+
+export interface WorkerDetail {
+  worker: WorkerInfo;
+  /** On a resumed session, only this turn's message. */
+  prompt: string;
+  systemPrompt?: string | null;
+  output: string | null;
+  events: WorkerEvent[];
+  firstSeq: number;
+  /** Only on the first page (`after=0`); null when the session file wasn't found. */
+  earlierTurns?: Array<{ at: number; text: string }> | null;
+}
+
+export interface WorkerQueueStats { name: string; running: number; waiting: number; concurrency: number }
+
+/** A queue slot with no claude process yet (setting up) or any more (finishing). */
+export interface PreparingSlot {
+  id: string;
+  process: string;
+  kind: string;
+  label: string;
+  phase: 'setting up' | 'finishing';
+  startedAt: number;
+}
+
+export interface WorkersResponse {
+  running: WorkerInfo[];
+  preparing: PreparingSlot[];
+  /** `turnCostUsd` is this run's own cost; `costUsd` is the CLI's figure, a running total on resumed sessions. */
+  recent: Array<WorkerInfo & { turnCostUsd?: number | null }>;
+  queues: WorkerQueueStats[];
+  /** null when work jobs run in the same process. */
+  runnerReachable: boolean | null;
 }
 
 export type ReviewState = 'PENDING' | 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED';
@@ -123,8 +272,8 @@ export const api = {
   disableAutoMerge(owner: string, repo: string, number: number): Promise<{ autoMergeRequest: null }> {
     return call(`/api/pulls/${owner}/${repo}/${number}/auto-merge`, { method: 'DELETE' });
   },
-  /** Bounce the user's draft off the review-chat AI backend (currently
-   *  Codex) for feedback. Never posts to GitHub. */
+  /** Bounce the user's draft off the review-chat AI backend
+   *  (Claude CLI) for feedback. Never posts to GitHub. */
   askAI(
     owner: string,
     repo: string,
@@ -146,6 +295,10 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
+  },
+  /** Abort the in-flight (or queued) chat turn for this PR. */
+  cancelChat(owner: string, repo: string, number: number, kind: 'pulls' | 'issues' = 'pulls'): Promise<{ aborted: boolean }> {
+    return call(`/api/${kind}/${owner}/${repo}/${number}/chat`, { method: 'DELETE' });
   },
   /** Close the PR on GitHub without merging. Idempotent — closing an
    * already-closed PR is a no-op. */
@@ -234,7 +387,7 @@ export const api = {
     return call(`/api/pulls/${owner}/${repo}/${number}/update-branch`, { method: 'POST' });
   },
   /** The viewer's open GitHub issues (assigned + authored, most-recent first).
-   * Pass `owner` (e.g. 'Acme') to scope the search to a single GitHub org/user. */
+   * Pass `owner` (e.g. 'acme') to scope the search to a single GitHub org/user. */
   getMyIssues(opts?: { scope?: 'assigned' | 'authored' | 'either'; limit?: number; owner?: string }): Promise<{
     issues: Array<{
       number: number;
@@ -272,6 +425,8 @@ export const api = {
     createdAt: string;
     updatedAt: string;
     url: string;
+    bodyMarkdown: string;
+    parent: { owner: string; repo: string; number: number } | null;
     comments: Array<{
       id: string;
       bodyHtml: string;
@@ -283,6 +438,100 @@ export const api = {
     }>;
   }> {
     return call(`/api/issues/${owner}/${repo}/${number}`);
+  },
+  /** Tracker issues (those with a "## ... tracker" section) the viewer is involved in. */
+  /** `fresh` skips the server's 60s cache (manual Refresh). */
+  getTrackers(owner?: string, opts?: { fresh?: boolean }): Promise<{ trackers: TrackerSummary[] }> {
+    const params = new URLSearchParams();
+    if (owner) params.set('owner', owner);
+    if (opts?.fresh) params.set('fresh', '1');
+    const qs = params.toString();
+    return call(`/api/trackers/mine${qs ? `?${qs}` : ''}`);
+  },
+  /** Sub-issue tree rooted at a tracker issue. */
+  syncTracker(owner: string, repo: string, number: number): Promise<{ changed: boolean; target: 'draft' | 'github' }> {
+    return call(`/api/issues/${owner}/${repo}/${number}/tracker-sync`, { method: 'POST' });
+  },
+  getTrackerTree(owner: string, repo: string, number: number): Promise<TrackerNode> {
+    return call(`/api/trackers/${owner}/${repo}/${number}/tree`);
+  },
+  /** Batch PR state + CI for refs across repos; unknown PRs are omitted. Keyed `owner/repo#n`. */
+  /** Danger "protected files" approvals per PR, keyed `owner/repo#n` lowercased; PRs without one are omitted. */
+  getDangerApprovals(refs: PrRef[], opts?: { fresh?: boolean }): Promise<{ approvals: Record<string, DangerApproval> }> {
+    return call('/api/pulls/danger-approvals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refs, ...(opts?.fresh ? { fresh: true } : {}) }),
+    });
+  },
+  /** `fresh` skips the server's 60s per-PR cache (manual refresh). */
+  getPrStatuses(refs: PrRef[], opts?: { fresh?: boolean }): Promise<{ statuses: Record<string, PrStatus> }> {
+    return call('/api/trackers/pr-status', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refs, ...(opts?.fresh ? { fresh: true } : {}) }),
+    });
+  },
+  postIssueComment(owner: string, repo: string, number: number, body: string): Promise<{ url: string }> {
+    return call(`/api/issues/${owner}/${repo}/${number}/comments`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ body }),
+    });
+  },
+  getIssueDraft(r: PrRef): Promise<{ draft: IssueDraft | null }> {
+    return call(`/api/issues/${r.owner}/${r.repo}/${r.number}/draft`);
+  },
+  /** `baseSavedAt` is the draft's savedAt when the editor opened (null for a new draft); 409 DRAFT_CHANGED if it moved. */
+  saveIssueDraft(r: PrRef, body: string, baseSavedAt: string | null): Promise<{ draft: IssueDraft }> {
+    return call(`/api/issues/${r.owner}/${r.repo}/${r.number}/draft`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ body, baseSavedAt }),
+    });
+  },
+  discardIssueDraft(r: PrRef): Promise<{ ok: boolean }> {
+    return call(`/api/issues/${r.owner}/${r.repo}/${r.number}/draft`, { method: 'DELETE' });
+  },
+  /** 409 GITHUB_CHANGED (payload.githubBody) when GitHub moved since the draft started, unless `force`. */
+  pushIssueDraft(r: PrRef, force = false): Promise<{ ok: boolean }> {
+    return call(`/api/issues/${r.owner}/${r.repo}/${r.number}/draft/push`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ force }),
+    });
+  },
+  startWorkJob(owner: string, repo: string, number: number, input: StartWorkJobInput): Promise<{ job: WorkJob }> {
+    return call(`/api/issues/${owner}/${repo}/${number}/work`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  },
+  /** Jobs for one issue (`owner/repo#N`) without their event history. */
+  listWorkJobs(issueKey: string): Promise<{ jobs: WorkJob[] }> {
+    return call(`/api/work-jobs?issue=${encodeURIComponent(issueKey)}`);
+  },
+  abortWorkJob(id: string): Promise<{ aborted: boolean }> {
+    return call(`/api/work-jobs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  getWorkers(): Promise<WorkersResponse> {
+    return call('/api/workers');
+  },
+  /** Events from `after` on, including `after` itself, whose text may have grown. */
+  getWorker(id: string, after = 0): Promise<WorkerDetail> {
+    return call(`/api/workers/${encodeURIComponent(id)}?after=${after}`);
+  },
+  stopWorker(id: string): Promise<{ stopped: boolean }> {
+    return call(`/api/workers/${encodeURIComponent(id)}/stop`, { method: 'POST' });
+  },
+  /** Forgets failed/aborted jobs; returns the ids the server removed. */
+  dismissWorkJobs(ids: string[]): Promise<{ dismissed: string[] }> {
+    return call('/api/work-jobs/dismiss', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
   },
   /** Attach (or replace) labels on a PR.
    *  - mode='add' (default): append; existing labels stay.

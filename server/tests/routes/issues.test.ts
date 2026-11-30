@@ -111,3 +111,34 @@ describe('GET /api/issues/mine', () => {
     await app.close();
   });
 });
+
+describe('GET /api/issues/:owner/:repo/:number', () => {
+  beforeEach(() => { mocked.mockReset(); __resetIssuesCaches(); });
+
+  it('returns bodyMarkdown and parent', async () => {
+    mocked.mockResolvedValueOnce(JSON.stringify({ data: { repository: { issue: {
+      id: 'I_1', number: 5, title: 'Child', body: '## raw', bodyHTML: '<h2>raw</h2>', state: 'OPEN',
+      parent: { number: 2, repository: { name: 'monorepo', owner: { login: 'acme' } } },
+      createdAt: 'c', updatedAt: 'u', url: 'https://x/5',
+    } } } }));
+    const app = await buildServer();
+    const res = await app.inject({ url: '/api/issues/acme/monorepo/5' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.bodyMarkdown).toBe('## raw');
+    expect(body.parent).toEqual({ owner: 'acme', repo: 'monorepo', number: 2 });
+    await app.close();
+  });
+
+  it('returns parent null and empty bodyMarkdown when absent', async () => {
+    mocked.mockResolvedValueOnce(JSON.stringify({ data: { repository: { issue: {
+      id: 'I_1', number: 5, title: 'T', bodyHTML: '', state: 'CLOSED', parent: null,
+      createdAt: 'c', updatedAt: 'u', url: 'u',
+    } } } }));
+    const app = await buildServer();
+    const body = (await app.inject({ url: '/api/issues/acme/monorepo/5' })).json();
+    expect(body.bodyMarkdown).toBe('');
+    expect(body.parent).toBeNull();
+    await app.close();
+  });
+});

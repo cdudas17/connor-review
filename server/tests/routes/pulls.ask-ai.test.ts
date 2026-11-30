@@ -39,7 +39,7 @@ const PR_GRAPHQL_RESPONSE = JSON.stringify({
         id: 'PR_abc',
         number: 1,
         title: 'Test PR',
-        author: { login: 'newtonry' },
+        author: { login: 'octocat' },
         state: 'OPEN',
         merged: false,
         isDraft: false,
@@ -95,7 +95,7 @@ describe('POST /api/pulls/:o/:r/:n/ai/ask', () => {
     // Inspect the prompt actually sent to claudeExec.
     const prompt = mockedClaude.mock.calls[0][0] as string;
     expect(prompt).toContain('"Test PR"');
-    expect(prompt).toContain('@newtonry');
+    expect(prompt).toContain('@octocat');
     expect(prompt).toContain('acme/monorepo');
     expect(prompt).toContain('-old');
     expect(prompt).toContain('+new');

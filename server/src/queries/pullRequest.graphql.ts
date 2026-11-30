@@ -19,6 +19,7 @@ export const PULL_REQUEST_QUERY = /* GraphQL */ `
         headRefOid
         url
         createdAt
+        body
         bodyHTML
         viewerLatestReview { id state }
         # Per-reviewer latest review — used to surface approver names in the
@@ -96,6 +97,7 @@ export const PULL_REQUEST_QUERY = /* GraphQL */ `
             comments(first: 50) {
               nodes {
                 id
+                url
                 author { login avatarUrl }
                 body
                 bodyHTML

@@ -10,11 +10,12 @@ on-call workflows where the friction of `cmd+click` on every PR link adds up.
 
 ## Highlights
 
-- **Five tabs**: My PRs (authored, auto-fetched), Added PRs (manual paste),
+- **Tabs**: My PRs (authored, auto-fetched), Added PRs (manual paste),
   Team PRs (auto from a team-members YAML in any GitHub repo, refreshes every
   minute), Oncall (manual-fetch by label, drafts and ready-for-review split
-  into filter chips), and Issues (GitHub issues you've been assigned, with a
-  drawer view + pin-to-top).
+  into filter chips), and Issues (tracker issues as work items, with
+  sub-issue trees and a full-screen workspace), Calendar, and Workers (every
+  running and recent Claude process, with a Stop button).
 - **GitHub-parity drawer**: PR description (rendered markdown), conversations
   (with diff hunks + author avatars), the full diff with unified/split toggle,
   expand-context arrows, intra-line edit highlights, review summaries, and
@@ -80,6 +81,9 @@ Both prompt templates live at the top of
   `react-diff-view`, `node-emoji`, `@primer/octicons-react`
 - **Backend** (`server/`, port 5174): Fastify + TypeScript; shells out to
   the user's `gh` / `git` / `claude` CLIs for every external call
+- **Work runner** (`server/src/runner.ts`, port 5175): same codebase, separate
+  process that owns Issues work jobs and issue drafts, so restarting the
+  backend never kills a running job
 - **Fix CI telemetry service** (`services/fix-ci-telemetry/`, port 5180):
   separate Fastify + `better-sqlite3` app that captures every Fix CI run
   end-to-end, polls GitHub for the real outcome (CI green, merged,
@@ -98,10 +102,13 @@ Claude-driven actions (Fix CI, resolve conflicts) additionally need the
 ```bash
 gh auth login          # if you haven't already
 npm run install:all    # one-time — installs root + server/ + web/ + services/fix-ci-telemetry/
-npm run dev            # starts server (5174), web (5173), and telemetry (5180) in one terminal
+npm run dev            # starts server (5174), work runner (5175), web (5173), and telemetry (5180) in one terminal
+npm run runner:restart # restart only the work runner, after changing its code (aborts its running jobs)
 ```
 
-Then open <http://localhost:5173>. Ctrl-C drops all three.
+Then open <http://localhost:5173>. Ctrl-C drops all four. The server reloads
+on every edit; the work runner doesn't, so jobs keep running across server
+reloads.
 
 ### Environment
 
@@ -159,7 +166,7 @@ shows "No PRs to review."; everything else works.
 ```
 connor-review/
   web/                          Vite + React + TS frontend (port 5173)
-  server/                       Fastify + TS backend (port 5174)
+  server/                       Fastify + TS backend (port 5174); src/runner.ts = work runner (5175)
     src/prompts/                Fix CI prompt — versioned, file per shipped version
       fixCi.v1.ts, v2.ts, v3.ts
       index.ts                  getFixCiPrompt(version) dispatcher
@@ -173,13 +180,15 @@ connor-review/
 ```
 
 Three packages with their own `package.json`. Root `npm run dev` uses
-`concurrently -k --kill-signal SIGINT` to start all three; each child has its
+`concurrently -k --kill-signal SIGINT` to start them (server and work runner
+are two processes from `server/`, the runner via `scripts/run-runner.sh`); each child has its
 own SIGINT handler with a 2s force-exit fallback so Ctrl-C reliably drops the
 whole stack.
 
 The Fastify server is a thin wrapper around `gh api graphql` for the GitHub
 side, plus shell-outs to `git` (worktrees, rebases, force-with-lease pushes)
-and `claude -p` (the Fix CI / resolve-conflicts flows). A small in-memory
+and `claude -p` (the Fix CI / resolve-conflicts flows, plus the PR chat panel,
+which streams `stream-json` output and resumes one session per PR). A small in-memory
 LRU cache keys diffs and meta by `headSha`, with `?fresh=1` to bypass. An
 exponential-backoff retry layer around `ghExec` re-runs on transient upstream
 errors (HTTP 5xx, HTTP/2 stream cancel, ECONNRESET) — github.com occasionally

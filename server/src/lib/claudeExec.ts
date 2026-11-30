@@ -1,6 +1,8 @@
-import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { claudeStream } from './claudeStream.js';
+import type { WorkerTag } from './workers.js';
 
-export type ClaudeErrorCode = 'CLAUDE_NOT_INSTALLED' | 'TIMEOUT' | 'CLAUDE_FAILED';
+export type ClaudeErrorCode = 'CLAUDE_NOT_INSTALLED' | 'TIMEOUT' | 'CLAUDE_FAILED' | 'SESSION_NOT_FOUND' | 'ABORTED';
 
 export class ClaudeCliError extends Error {
   override readonly name = 'ClaudeCliError';
@@ -36,47 +38,27 @@ export interface ClaudeExecOptions {
    *  that wants a faster/cheaper tier than the caller's default. Passed
    *  through as `--model <name>`; unset lets the CLI use its own default. */
   model?: string;
+  /** How this run appears in the Workers tab. */
+  worker?: WorkerTag;
 }
 
-/** Shells out to the user's local `claude` CLI in non-interactive mode and
- * returns stdout. The prompt is written via stdin (NOT argv) so we don't trip
- * argv-length limits with large diffs.
+/** Runs one headless `claude -p` turn and resolves with its final message.
+ * Goes through `claudeStream` so the Workers tab can show live activity.
  *
  * No retries — Claude CLI failures are usually terminal (not installed, prompt
  * rejected, model overloaded). Surfacing the error verbatim is more useful
  * than burning a second attempt.
  */
-export function claudeExec(prompt: string, opts: ClaudeExecOptions = {}): Promise<string> {
-  const timeoutMs = opts.timeoutMs ?? 300_000;
-  const args = ['-p'];
-  if (opts.allowedTools && opts.allowedTools.length > 0) {
-    args.push('--allowedTools', opts.allowedTools.join(','));
-  }
-  if (opts.permissionMode) {
-    args.push('--permission-mode', opts.permissionMode);
-  }
-  if (opts.model) {
-    args.push('--model', opts.model);
-  }
-  return new Promise((resolve, reject) => {
-    const child = execFile('claude', args, { maxBuffer: 50 * 1024 * 1024, timeout: timeoutMs, cwd: opts.cwd }, (err, stdout, stderr) => {
-      if (err) {
-        const stderrStr = stderr.toString();
-        const errno = (err as NodeJS.ErrnoException).code;
-        if (errno === 'ENOENT') {
-          reject(new ClaudeCliError('CLAUDE_NOT_INSTALLED', 'claude CLI not found (install Claude Code: https://claude.com/claude-code)', stderrStr));
-          return;
-        }
-        // Node sets killed=true + signal when the timeout fires.
-        if ((err as NodeJS.ErrnoException & { killed?: boolean; signal?: NodeJS.Signals }).killed) {
-          reject(new ClaudeCliError('TIMEOUT', `claude -p timed out after ${timeoutMs}ms`, stderrStr));
-          return;
-        }
-        reject(new ClaudeCliError('CLAUDE_FAILED', `claude -p failed: ${stderrStr.trim() || (err as Error).message}`, stderrStr));
-        return;
-      }
-      resolve(stdout.toString());
-    });
-    child.stdin?.end(prompt);
+export async function claudeExec(prompt: string, opts: ClaudeExecOptions = {}): Promise<string> {
+  const { text } = await claudeStream(prompt, {
+    session: { mode: 'new', id: randomUUID() },
+    cwd: opts.cwd,
+    model: opts.model,
+    allowedTools: opts.allowedTools,
+    permissionMode: opts.permissionMode,
+    timeoutMs: opts.timeoutMs ?? 300_000,
+    worker: opts.worker,
+    onEvent: () => {},
   });
+  return text;
 }

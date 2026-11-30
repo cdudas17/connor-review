@@ -1,4 +1,4 @@
-export type TabId = 'my' | 'mine' | 'team' | 'oncall' | 'local' | 'issues' | 'calendar';
+export type TabId = 'my' | 'mine' | 'team' | 'oncall' | 'issues2' | 'calendar' | 'workers';
 
 interface TabSpec {
   id: TabId;

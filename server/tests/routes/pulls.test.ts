@@ -289,7 +289,7 @@ describe('pulls routes', () => {
     mocked.mockResolvedValueOnce(JSON.stringify({
       data: {
         enablePullRequestAutoMerge: {
-          pullRequest: { id: 'PR_abc', autoMergeRequest: { mergeMethod: 'SQUASH', enabledAt: '2026-06-12T00:00:00Z', enabledBy: { login: 'cdudas17' } } },
+          pullRequest: { id: 'PR_abc', autoMergeRequest: { mergeMethod: 'SQUASH', enabledAt: '2026-06-12T00:00:00Z', enabledBy: { login: 'octocat' } } },
         },
       },
     }));
@@ -300,7 +300,7 @@ describe('pulls routes', () => {
       payload: {},
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ autoMergeRequest: { mergeMethod: 'SQUASH', enabledBy: 'cdudas17', enabledAt: '2026-06-12T00:00:00Z' } });
+    expect(res.json()).toEqual({ autoMergeRequest: { mergeMethod: 'SQUASH', enabledBy: 'octocat', enabledAt: '2026-06-12T00:00:00Z' } });
     const callInput = mocked.mock.calls[1][1] as { input?: string };
     const body = JSON.parse(callInput.input!);
     expect(body.variables).toEqual({ pullRequestId: 'PR_abc', mergeMethod: 'SQUASH' });

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { PrComment, ReviewSummary } from '../types.js';
 import { Avatar } from './Avatar.js';
+import { CopyLinkButton } from './CopyLinkButton.js';
 
 function formatTimeAgo(iso: string): string {
   const t = Date.parse(iso);
@@ -98,6 +99,7 @@ function CommentCard({ c }: { c: PrComment }) {
         {c.url
           ? <a href={c.url} target="_blank" rel="noopener noreferrer"><time>{formatTimeAgo(c.createdAt)}</time></a>
           : <time>{formatTimeAgo(c.createdAt)}</time>}
+        {c.url && <CopyLinkButton url={c.url} />}
       </header>
       <div className="markdown-body review-summary-body" dangerouslySetInnerHTML={{ __html: c.bodyHtml }} />
     </article>

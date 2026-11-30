@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReviewEvent } from '../types.js';
 import { EmojiTextarea } from './EmojiTextarea.js';
+import { useReviewFooterHeight } from '../hooks/useReviewFooterHeight.js';
 import { GitMergeIcon, GitMergeQueueIcon, EyeIcon, EyeClosedIcon } from '@primer/octicons-react';
 
 interface Props {
@@ -25,11 +26,6 @@ interface Props {
   finishLabel?: string | null;
   /** When provided, a "Mark ready for review" button renders alongside the other actions. */
   onMarkReady?: () => Promise<void>;
-  /** Entry point into the persistent AI chat panel above. Drains the summary
-   * textarea into the chat as the first user turn (or follow-up). */
-  onAskAI?: () => void;
-  /** True while the chat has an in-flight ask — disables the button to avoid double-fires. */
-  aiChatLoading?: boolean;
   /** When provided, the footer renders a "Merge when ready" toggle (GitHub
    * auto-merge). Only shown for PRs the viewer authored / can merge. */
   onToggleAutoMerge?: () => Promise<void>;
@@ -89,8 +85,9 @@ export function LocalReviewFooter({
   canPrev: boolean;
   canNextPR: boolean;
 }) {
+  const footerRef = useReviewFooterHeight<HTMLElement>();
   return (
-    <footer className="review-footer">
+    <footer className="review-footer" ref={footerRef}>
       <div className="review-footer-actions">
         <button type="button" disabled={!canReviewed} onClick={onReviewed}>Reviewed</button>
         <div className="review-footer-nav">
@@ -109,7 +106,7 @@ export function LocalReviewFooter({
 export function ReviewFooter({
   summary, onSummaryChange, onSubmit, onReviewed, onPrev, onNextPR,
   canSubmit, canApprove, canReviewed, canPrev, canNextPR, finishLabel, onMarkReady,
-  onAskAI, aiChatLoading, onToggleAutoMerge, autoMergeEnabled, mergeQueueQueued,
+  onToggleAutoMerge, autoMergeEnabled, mergeQueueQueued,
   commentsVisible, onToggleComments,
   onFixCi, ciFixRunning, failingCheckCount,
   onRebase, rebaseRunning,
@@ -118,9 +115,9 @@ export function ReviewFooter({
   const [markingReady, setMarkingReady] = useState(false);
   const [togglingAutoMerge, setTogglingAutoMerge] = useState(false);
   const [closing, setClosing] = useState(false);
-  const canAskAI = !!onAskAI && summary.trim().length > 0 && !aiChatLoading;
+  const footerRef = useReviewFooterHeight<HTMLElement>();
   return (
-    <footer className="review-footer">
+    <footer className="review-footer" ref={footerRef}>
       {finishLabel && <h4 className="review-footer-heading">{finishLabel}</h4>}
       <EmojiTextarea
         aria-label="Review summary"
@@ -133,17 +130,6 @@ export function ReviewFooter({
           <button type="button" className="btn-primary" disabled={!canSubmit} onClick={() => onSubmit('APPROVE')}>Approve</button>
         )}
         <button type="button" disabled={!canSubmit} onClick={() => onSubmit('COMMENT')}>Comment</button>
-        {onAskAI && (
-          <button
-            type="button"
-            className="btn-ask-ai"
-            disabled={!canAskAI}
-            onClick={onAskAI}
-            title="Move your draft into the AI chat panel above and ask the AI — doesn't post to GitHub"
-          >
-            {aiChatLoading ? 'Asking…' : 'Ask AI'}
-          </button>
-        )}
         {onFixCi && (
           <button
             type="button"

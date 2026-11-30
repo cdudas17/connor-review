@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useConflictResolutions } from '../../src/hooks/useConflictResolutions.js';
 
-const T = { owner: 'Acme', repo: 'monorepo', number: 1 };
+const T = { owner: 'acme', repo: 'monorepo', number: 1 };
 
 describe('useConflictResolutions', () => {
   beforeEach(() => {

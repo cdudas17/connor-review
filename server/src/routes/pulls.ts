@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { ghExec, GhCliError } from '../lib/ghExec.js';
 import { LRUCache } from '../lib/lruCache.js';
 import { BadParamsError, parsePullParams } from '../lib/parseRouteParams.js';
-import { extractBuildkiteCheckUrl, detectTrunkInQueue, flattenCiContexts, countCiContexts } from '../lib/ciUrl.js';
+import { extractBuildkiteCheckUrl, detectTrunkInQueue, flattenCiContexts, countCiContexts, reconcileCiStatus } from '../lib/ciUrl.js';
 import { PULL_REQUEST_QUERY } from '../queries/pullRequest.graphql.js';
 import { ADD_PULL_REQUEST_REVIEW_MUTATION } from '../queries/addPullRequestReview.graphql.js';
 import { ADD_PULL_REQUEST_REVIEW_THREAD_MUTATION } from '../queries/addPullRequestReviewThread.graphql.js';
@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 
 type CiStatus = 'SUCCESS' | 'FAILURE' | 'PENDING' | 'ERROR' | 'EXPECTED' | null;
 
-interface PullRequestMeta {
+export interface PullRequestMeta {
   id: string;
   number: number;
   title: string;
@@ -58,6 +58,8 @@ interface PullRequestMeta {
   createdAt: string | null;
   /** Pre-rendered GitHub-flavored markdown HTML for the PR body. */
   bodyHtml: string | null;
+  /** Raw markdown PR body; fed to AI prompts. */
+  body: string | null;
   /** If the viewer has a pending (in-progress) review on this PR, its id. */
   viewerPendingReviewId: string | null;
   labels: PRLabel[];
@@ -112,7 +114,7 @@ interface ReviewThread {
   isOutdated: boolean;
   path: string;
   line: number | null;
-  comments: Array<{ id: string; authorLogin: string | null; authorAvatarUrl: string | null; body: string; bodyHtml: string; createdAt: string; diffHunk: string | null }>;
+  comments: Array<{ id: string; url: string | null; authorLogin: string | null; authorAvatarUrl: string | null; body: string; bodyHtml: string; createdAt: string; diffHunk: string | null }>;
 }
 
 interface CreateReviewBody {
@@ -202,14 +204,14 @@ function graphqlReturnedNullError(
   return new Error(`${what} returned no review and no errors${variablesNote}. Raw GitHub response: ${snippet}`);
 }
 
-function metaKey(p: { owner: string; repo: string; number: number }) {
+export function metaKey(p: { owner: string; repo: string; number: number }) {
   return `${p.owner}/${p.repo}#${p.number}`;
 }
-function diffKey(p: { owner: string; repo: string; number: number; headSha: string }) {
+export function diffKey(p: { owner: string; repo: string; number: number; headSha: string }) {
   return `${p.owner}/${p.repo}#${p.number}@${p.headSha}`;
 }
 
-async function fetchMeta(owner: string, repo: string, number: number): Promise<PullRequestMeta> {
+export async function fetchMeta(owner: string, repo: string, number: number): Promise<PullRequestMeta> {
   const stdout = await ghExec([
     'api',
     'graphql',
@@ -231,7 +233,10 @@ async function fetchMeta(owner: string, repo: string, number: number): Promise<P
     isDraft: !!pr.isDraft,
     mergeable: pr.mergeable ?? null,
     reviewDecision: pr.reviewDecision ?? null,
-    ciStatus: (pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null) as CiStatus,
+    ciStatus: reconcileCiStatus(
+      pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state,
+      pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes,
+    ) as CiStatus,
     ciUrl: extractBuildkiteCheckUrl(pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes),
     ciContexts: flattenCiContexts(pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes),
     ciCounts: countCiContexts(pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes),
@@ -244,6 +249,7 @@ async function fetchMeta(owner: string, repo: string, number: number): Promise<P
     url: pr.url,
     createdAt: pr.createdAt ?? null,
     bodyHtml: pr.bodyHTML ?? null,
+    body: pr.body ?? null,
     viewerPendingReviewId: pr.viewerLatestReview?.state === 'PENDING' ? (pr.viewerLatestReview?.id ?? null) : null,
     labels: (pr.labels?.nodes ?? []).map((l: { name?: string; color?: string }) => ({
       name: l.name ?? '',
@@ -276,9 +282,9 @@ async function fetchMeta(owner: string, repo: string, number: number): Promise<P
       //
       // The __typename discriminator is what makes this reliable: bots
       // authored via GitHub Apps don't always have a `[bot]` suffix on
-      // their login (e.g. `ci-bot`, `trunk-io`), so string
+      // their login (e.g. `acme-builds-1`, `trunk-io`), so string
       // matching on login alone under-filters. The allowlist is body-
-      // shape based (the "Web preview deployments" heading is what Acme's
+      // shape based (the "Web preview deployments" heading is what our
       // CI reliably emits) so it doesn't hard-code an App id.
       .filter((c: { author?: { __typename?: string }; bodyText?: string }) => {
         const isBot = c.author?.__typename === 'Bot';
@@ -304,6 +310,7 @@ async function fetchMeta(owner: string, repo: string, number: number): Promise<P
       comments?: {
         nodes?: Array<{
           id: string;
+          url?: string;
           author?: { login?: string; avatarUrl?: string };
           body: string;
           bodyHTML?: string;
@@ -319,6 +326,7 @@ async function fetchMeta(owner: string, repo: string, number: number): Promise<P
       line: t.line,
       comments: (t.comments?.nodes ?? []).map((c) => ({
         id: c.id,
+        url: c.url ?? null,
         authorLogin: c.author?.login ?? null,
         authorAvatarUrl: c.author?.avatarUrl ?? null,
         body: c.body,
@@ -345,7 +353,69 @@ async function fetchMeta(owner: string, repo: string, number: number): Promise<P
   };
 }
 
-export async function registerPullsRoutes(app: FastifyInstance) {
+/** Diffs larger than this are truncated before going into an AI prompt.
+ * ~150k chars ≈ 40k tokens. */
+export const DIFF_CHAR_BUDGET = 150_000;
+
+export function truncateDiffForPrompt(diff: string): { text: string; truncated: boolean } {
+  if (diff.length <= DIFF_CHAR_BUDGET) return { text: diff, truncated: false };
+  return {
+    text: diff.slice(0, DIFF_CHAR_BUDGET) + `\n\n[... diff truncated, original was ${diff.length} characters ...]`,
+    truncated: true,
+  };
+}
+
+/** Returns the absolute checkout path when `repoPath` is a real directory
+ * with a .git subdir, else undefined (claude then runs in the server's cwd),
+ * so a stale config doesn't error out the whole request. */
+export function resolveRepoCwd(repoPath?: string): string | undefined {
+  if (!repoPath) return undefined;
+  const abs = resolvePath(repoPath);
+  try {
+    if (existsSync(abs) && statSync(abs).isDirectory() && existsSync(resolvePath(abs, '.git'))) {
+      return abs;
+    }
+  } catch { /* ignore — fall back to default cwd */ }
+  return undefined;
+}
+
+export function reviewerFraming(meta: Pick<PullRequestMeta, 'title' | 'authorLogin'>, owner: string, repo: string): string {
+  return `You and the user are BOTH reviewers on GitHub PR "${meta.title}" by @${meta.authorLogin ?? 'unknown'} on ${owner}/${repo}. Investigate alongside them — you're a peer reviewer, not an advisor grading their questions.`;
+}
+
+/** Tool guidance + hard rules shared by `/ai/ask` and the chat panel. */
+export const REVIEWER_INSTRUCTIONS: readonly string[] = [
+  'Answer as a co-reviewer doing the same investigation. Read the diff carefully; when you have repo access, grep and read relevant files to verify claims rather than speculating.',
+  '',
+  'TOOLS AVAILABLE (Read/Grep/Glob + Bash on the checkout — you literally cannot Write/Edit, so no need to hedge):',
+  '- `gh` — GitHub CLI, already authenticated. `gh api ...` for GraphQL/REST, `gh pr view`, `gh pr checks`, `gh issue view`, `gh pr view <n> --json comments,reviews,reviewThreads`, etc. Reach for `gh` when the question is about PR conversation, review threads, other-bot comments (Fresh Eyes, Trunk), CI status, etc.',
+  '- `bktide` — Buildkite CLI, already authenticated. Use when the question touches CI / builds / failing tests / logs:',
+  '    `bktide build <org/pipeline/number>`     details for a single build',
+  '    `bktide logs  <build> <step-id>`        log output for a specific step',
+  '    `bktide annotations <build>`            failure summaries agents (rspec/jest) post',
+  '    `bktide builds --pipeline <slug>`       recent builds',
+  '    `bktide snapshot <build>`               download build data locally',
+  '  Build refs accept `org/pipeline/number`, the full URL, or `org/pipeline#number`.',
+  '- Read/Grep/Glob for the checkout + standard read shell (`rg`, `cat`, `git log`, `git diff`, etc.).',
+  '',
+  'When the user asks about CI / build failures / red checks, DO NOT speculate — pull the actual build via `bktide` and read the failure. When the user asks about PR conversation, review threads, or another bot\'s comments (Fresh Eyes, Trunk, CI bots, etc.), DO NOT speculate — pull them via `gh api graphql` or `gh pr view --json comments,reviews,reviewThreads` and cite the actual bodies. The PR diff often lists check names + URLs that convert directly to bktide refs.',
+  '',
+  'HARD RULES:',
+  "- Do NOT open with meta-commentary about the user's question — no \"good question\", \"that's the right thing to ask\", \"yes, that's a fair concern\", \"I'd make it more specific\", or any variation. Skip validation; go straight to findings.",
+  "- Do NOT restate the user's question back to them.",
+  "- Do NOT pretend to be the PR author.",
+  '- When a prior conversation is present, build on it — do not repeat earlier explanations.',
+  '- Keep responses focused and under ~400 words unless the question genuinely demands more.',
+  '',
+  "Lead with the answer or the concrete finding. If the answer is \"I need to check X to know\", say so and then check it if you can.",
+];
+
+export interface PullsCaches {
+  metaCache: LRUCache<string, PullRequestMeta>;
+  diffCache: LRUCache<string, string>;
+}
+
+export async function registerPullsRoutes(app: FastifyInstance): Promise<PullsCaches> {
   // Caches are scoped to this server instance so tests get fresh state per buildServer().
   const metaCache = new LRUCache<string, PullRequestMeta>(20);
   const diffCache = new LRUCache<string, string>(20);
@@ -795,12 +865,7 @@ export async function registerPullsRoutes(app: FastifyInstance) {
       diffCache.set(dkey, diff);
     }
 
-    // Truncate enormous diffs so we don't blow the model context. ~150k chars ≈ 40k tokens.
-    const DIFF_CHAR_BUDGET = 150_000;
-    const truncated = diff.length > DIFF_CHAR_BUDGET;
-    const diffForPrompt = truncated
-      ? diff.slice(0, DIFF_CHAR_BUDGET) + `\n\n[... diff truncated, original was ${diff.length} characters ...]`
-      : diff;
+    const { text: diffForPrompt, truncated } = truncateDiffForPrompt(diff);
 
     const lineRangeBlock = req.body.lineRange
       ? `\nThe user is commenting on ${req.body.lineRange.path} ${req.body.lineRange.startLine != null && req.body.lineRange.startLine !== req.body.lineRange.endLine ? `lines ${req.body.lineRange.startLine}–${req.body.lineRange.endLine}` : `line ${req.body.lineRange.endLine}`} (${req.body.lineRange.side === 'LEFT' ? 'old/deleted side' : 'new/added side'}).\n`
@@ -819,7 +884,7 @@ export async function registerPullsRoutes(app: FastifyInstance) {
       : '';
 
     const prompt = [
-      `You and the user are BOTH reviewers on GitHub PR "${meta.title}" by @${meta.authorLogin ?? 'unknown'} on ${params.owner}/${params.repo}. Investigate alongside them — you're a peer reviewer, not an advisor grading their questions.`,
+      reviewerFraming(meta, params.owner, params.repo),
       '',
       'Full unified diff:',
       '```diff',
@@ -830,43 +895,10 @@ export async function registerPullsRoutes(app: FastifyInstance) {
       priorTurns.length > 0 ? "User's latest message:" : "User's draft comment:",
       '> ' + draft.replace(/\n/g, '\n> '),
       '',
-      'Answer as a co-reviewer doing the same investigation. Read the diff carefully; when you have repo access, grep and read relevant files to verify claims rather than speculating.',
-      '',
-      'TOOLS AVAILABLE (Read/Grep/Glob + Bash on the checkout — you literally cannot Write/Edit, so no need to hedge):',
-      '- `gh` — GitHub CLI, already authenticated. `gh api ...` for GraphQL/REST, `gh pr view`, `gh pr checks`, `gh issue view`, `gh pr view <n> --json comments,reviews,reviewThreads`, etc. Reach for `gh` when the question is about PR conversation, review threads, other-bot comments (Fresh Eyes, Trunk), CI status, etc.',
-      '- `bktide` — Buildkite CLI, already authenticated. Use when the question touches CI / builds / failing tests / logs:',
-      '    `bktide build <org/pipeline/number>`     details for a single build',
-      '    `bktide logs  <build> <step-id>`        log output for a specific step',
-      '    `bktide annotations <build>`            failure summaries agents (rspec/jest) post',
-      '    `bktide builds --pipeline <slug>`       recent builds',
-      '    `bktide snapshot <build>`               download build data locally',
-      '  Build refs accept `org/pipeline/number`, the full URL, or `org/pipeline#number`.',
-      '- Read/Grep/Glob for the checkout + standard read shell (`rg`, `cat`, `git log`, `git diff`, etc.).',
-      '',
-      'When the user asks about CI / build failures / red checks, DO NOT speculate — pull the actual build via `bktide` and read the failure. When the user asks about PR conversation, review threads, or another bot\'s comments (Fresh Eyes, Trunk, ci-bot, etc.), DO NOT speculate — pull them via `gh api graphql` or `gh pr view --json comments,reviews,reviewThreads` and cite the actual bodies. The PR diff often lists check names + URLs that convert directly to bktide refs.',
-      '',
-      'HARD RULES:',
-      "- Do NOT open with meta-commentary about the user's question — no \"good question\", \"that's the right thing to ask\", \"yes, that's a fair concern\", \"I'd make it more specific\", or any variation. Skip validation; go straight to findings.",
-      "- Do NOT restate the user's question back to them.",
-      "- Do NOT pretend to be the PR author.",
-      '- When a prior conversation is present, build on it — do not repeat earlier explanations.',
-      '- Keep responses focused and under ~400 words unless the question genuinely demands more.',
-      '',
-      "Lead with the answer or the concrete finding. If the answer is \"I need to check X to know\", say so and then check it if you can.",
+      ...REVIEWER_INSTRUCTIONS,
     ].join('\n');
 
-    // Resolve cwd for claude: only honor the path if it's a real directory with
-    // a .git subdir. Anything else falls back to default (claude runs in the
-    // server's cwd) so a stale config doesn't error out the whole request.
-    let claudeCwd: string | undefined;
-    if (req.body.repoPath) {
-      const abs = resolvePath(req.body.repoPath);
-      try {
-        if (existsSync(abs) && statSync(abs).isDirectory() && existsSync(resolvePath(abs, '.git'))) {
-          claudeCwd = abs;
-        }
-      } catch { /* ignore — fall back to default cwd */ }
-    }
+    const claudeCwd = resolveRepoCwd(req.body.repoPath);
 
     try {
       // Ask-AI review-chat swapped back to Claude (Sonnet) per user
@@ -881,6 +913,7 @@ export async function registerPullsRoutes(app: FastifyInstance) {
         model: 'claude-sonnet-5',
         allowedTools: ['Read', 'Grep', 'Glob', 'Bash'],
         permissionMode: 'bypassPermissions',
+        worker: { kind: 'Ask AI', label: `${params.owner}/${params.repo}#${params.number}` },
       });
       // Claude Code doesn't expose the tokens-used footer the way Codex
       // did, so tokensUsed stays undefined here; the workflow step's
@@ -1218,6 +1251,7 @@ export async function registerPullsRoutes(app: FastifyInstance) {
           allowedTools: ['Read', 'Edit'],
           permissionMode: 'acceptEdits',
           timeoutMs: 15 * 60_000,
+          worker: { kind: 'Resolve conflicts', label: `${params.owner}/${params.repo}#${params.number}` },
         });
       } catch (e) {
         if (e instanceof ClaudeCliError) {
@@ -1554,6 +1588,7 @@ export async function registerPullsRoutes(app: FastifyInstance) {
             allowedTools: ['Read', 'Edit'],
             permissionMode: 'acceptEdits',
             timeoutMs: 15 * 60_000,
+            worker: { kind: 'Rebase', label: `${params.owner}/${params.repo}#${params.number}` },
           });
         } catch (e) {
           if (e instanceof ClaudeCliError) {
@@ -1769,6 +1804,11 @@ export async function registerPullsRoutes(app: FastifyInstance) {
       const hasGemfile = existsSync(resolvePath(worktreePath, 'Gemfile'));
       const hasPackageJson = existsSync(resolvePath(worktreePath, 'package.json'));
       const hasYarnLock = existsSync(resolvePath(worktreePath, 'yarn.lock'));
+      // pnpm workspaces use `catalog:` protocol refs that `npm install`
+      // rejects with EUNSUPPORTEDPROTOCOL. Detect via pnpm-lock.yaml so
+      // pnpm-managed repos get `pnpm install` regardless of yarn.lock
+      // presence.
+      const hasPnpmLock = existsSync(resolvePath(worktreePath, 'pnpm-lock.yaml'));
       const { execFile } = await import('node:child_process');
       // Use the user's login shell so per-project tool managers (mise / rbenv
       // / nvm / volta / asdf) activate before we run `bundle` / `yarn`. Without
@@ -1830,14 +1870,17 @@ export async function registerPullsRoutes(app: FastifyInstance) {
         catch (e) { installErrors.push((e as Error).message); }
       }
       if (hasPackageJson) {
-        // Dropped `--silent` — it swallowed the actual yarn error in the
-        // user's last attempt and left us with no signal. yarn classic and
-        // berry both accept plain `yarn install` (no flags), so use that.
-        // CI=1 (above) is what makes yarn pick its non-interactive mode.
-        const installCmd = hasYarnLock
+        // Package-manager order: pnpm first (its `catalog:` refs are
+        // rejected by npm/yarn with EUNSUPPORTEDPROTOCOL), then yarn,
+        // then npm. Dropped `--silent` on yarn — it swallowed the real
+        // error and left us with no signal. CI=1 (above) is what makes
+        // yarn/pnpm pick their non-interactive mode.
+        const installCmd = hasPnpmLock
+          ? 'pnpm install'
+          : hasYarnLock
           ? 'yarn install'
           : 'npm install --no-audit --no-fund';
-        try { await runShell(installCmd, 'yarn/npm install', 15 * 60_000); }
+        try { await runShell(installCmd, `${hasPnpmLock ? 'pnpm' : hasYarnLock ? 'yarn' : 'npm'} install`, 15 * 60_000); }
         catch (e) { installErrors.push((e as Error).message); }
       }
       const installMs = Date.now() - installStartedAt;
@@ -1890,6 +1933,7 @@ export async function registerPullsRoutes(app: FastifyInstance) {
           allowedTools: ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob', 'LS'],
           permissionMode: 'acceptEdits',
           timeoutMs: 30 * 60_000,
+          worker: { kind: 'Fix CI', label: `${params.owner}/${params.repo}#${params.number}` },
         });
         void emitFixCiEvent({
           runId, kind: 'claude_done',
@@ -2105,4 +2149,6 @@ export async function registerPullsRoutes(app: FastifyInstance) {
       await cleanup();
     }
   });
+
+  return { metaCache, diffCache };
 }

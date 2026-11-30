@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import yaml from 'js-yaml';
 import { ghExec, GhCliError } from '../lib/ghExec.js';
 import { TEAM_PR_SEARCH_QUERY } from '../queries/teamPRs.graphql.js';
-import { extractBuildkiteCheckUrl, detectTrunkInQueue, countCiContexts } from '../lib/ciUrl.js';
+import { extractBuildkiteCheckUrl, detectTrunkInQueue, countCiContexts, reconcileCiStatus } from '../lib/ciUrl.js';
 
 /**
  * Tiny TTL cache. Used to de-dupe overlapping calls to the same external API
@@ -47,7 +47,7 @@ class TtlCache<V> {
   clear(): void { this.map.clear(); }
 }
 
-// Team.yml file rarely changes — caching the parsed member list avoids a REST
+// The team YAML file rarely changes — caching the parsed member list avoids a REST
 // round trip on every team-PR fetch.
 const membersCache = new TtlCache<string[]>(10 * 60 * 1000);
 // Team-PR search results — short TTL to de-dupe overlapping refreshes without
@@ -228,7 +228,10 @@ async function searchTeamPRs(members: string[]): Promise<TeamPR[]> {
       merged: n.merged,
       hasConflicts: n.mergeable === 'CONFLICTING',
       reviewDecision: n.reviewDecision,
-      ciStatus: (n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null) as CiStatus,
+      ciStatus: reconcileCiStatus(
+        n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state,
+        n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes,
+      ) as CiStatus,
       ciUrl: extractBuildkiteCheckUrl(n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes),
       labels: (n.labels?.nodes ?? []).map((l) => ({ name: l.name ?? '', color: l.color ?? '888888' })).filter((l) => l.name),
       baseRefName: n.baseRefName,
@@ -247,7 +250,7 @@ async function searchTeamPRs(members: string[]): Promise<TeamPR[]> {
 
 export async function registerTeamRoutes(app: FastifyInstance) {
   // Returns the open, non-draft, non-approved PRs authored by members of the given team.yml.
-  // Defaults to acme/monorepo's config/teams/platform/team.yml.
+  // Defaults to acme/monorepo's config/teams/your-team/team.yml.
   app.get<{ Querystring: { repo?: string; path?: string; fresh?: string } }>(
     '/api/team/prs',
     async (req, reply) => {
@@ -327,7 +330,10 @@ export async function registerTeamRoutes(app: FastifyInstance) {
           merged: !!n.merged,
           hasConflicts: n.mergeable === 'CONFLICTING',
           reviewDecision: n.reviewDecision ?? null,
-          ciStatus: (n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null) as CiStatus,
+          ciStatus: reconcileCiStatus(
+            n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state,
+            n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes,
+          ) as CiStatus,
           ciUrl: extractBuildkiteCheckUrl(n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes),
           labels: (n.labels?.nodes ?? []).map((l) => ({ name: l.name ?? '', color: l.color ?? '888888' })).filter((l) => l.name),
           baseRefName: n.baseRefName ?? 'main',
@@ -387,7 +393,10 @@ export async function registerTeamRoutes(app: FastifyInstance) {
           merged: !!n.merged,
           hasConflicts: n.mergeable === 'CONFLICTING',
           reviewDecision: n.reviewDecision ?? null,
-          ciStatus: (n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null) as CiStatus,
+          ciStatus: reconcileCiStatus(
+            n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state,
+            n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes,
+          ) as CiStatus,
           ciUrl: extractBuildkiteCheckUrl(n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes),
           labels: (n.labels?.nodes ?? []).map((l) => ({ name: l.name ?? '', color: l.color ?? '888888' })).filter((l) => l.name),
           baseRefName: n.baseRefName ?? 'main',

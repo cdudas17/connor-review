@@ -10,7 +10,7 @@ import type { CalendarEvent } from '../types.js';
  *
  * Hide keys are per-occurrence (id-based). An earlier version keyed by
  * title so a recurring "Focus time" collapsed to one click, but under
- * Acme's free/busy-only sharing every event carries the same generic
+ * free/busy-only calendar sharing every event carries the same generic
  * title (e.g. "Busy"), which meant one hide-click wiped the whole day.
  * Per-occurrence hiding is safe — the user re-hides new occurrences,
  * but that's a click per week, not a footgun.

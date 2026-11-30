@@ -8,6 +8,8 @@ export class GhCliError extends Error {
     readonly code: GhErrorCode,
     message: string,
     readonly stderr: string,
+    /** Whatever gh printed to stdout before failing (GraphQL may return partial data alongside errors). */
+    readonly stdout: string = '',
   ) {
     super(message);
   }
@@ -83,7 +85,7 @@ function execOnce(args: string[], opts: GhExecOptions): Promise<string> {
     const child = execFile('gh', args, { maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         const code = classify(stderr || (err as Error).message);
-        reject(new GhCliError(code, `gh ${summarizeArgs(args)} failed: ${stderr.trim()}`, stderr));
+        reject(new GhCliError(code, `gh ${summarizeArgs(args)} failed: ${stderr.trim()}`, stderr, stdout));
         return;
       }
       resolve(stdout);

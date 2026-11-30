@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { PRHeader } from './PRHeader.js';
 import { PRDescription } from './PRDescription.js';
+import { DangerApprovalBanner } from './DangerApprovalBanner.js';
+import { dangerKey, useDangerApprovals } from '../hooks/useDangerApprovals.js';
 import { ReviewSummaryList } from './ReviewSummaryList.js';
 import { ConversationsList } from './ConversationsList.js';
-import { DiffViewer } from './DiffViewer.js';
+import { DiffViewer, type ChangeIndex } from './DiffViewer.js';
 import { ReviewFooter, LocalReviewFooter } from './ReviewFooter.js';
 import { ErrorToast } from './ErrorToast.js';
 import { ConflictResolutionCard } from './ConflictResolutionCard.js';
@@ -15,10 +17,15 @@ import { useNextPRPrefetch } from '../hooks/useNextPRPrefetch.js';
 import { api } from '../lib/api.js';
 import { maybeAutoLabelOnReview } from '../lib/autoLabel.js';
 import { APP_CONFIG } from '../config.js';
-import type { AIResponseState } from './AIResponseCard.js';
-import type { AIChat, LocalThreadAnchor } from '../hooks/useAIResponses.js';
-import { AIChatPanel } from './AIChatPanel.js';
+import { PRChatPanel } from './PRChatPanel.js';
+import type { PRChat } from '../hooks/usePRChat.js';
+import type { ChatContext } from '../lib/chatStream.js';
+import type { ChangeLookup } from '../lib/selectionContext.js';
+import { setChatSelectionHighlight, setChatSelectionHighlightStrong } from '../lib/chatSelectionHighlight.js';
+import { useSelectionAttachment } from '../hooks/useSelectionAttachment.js';
 import { ShaderLoader } from './ShaderLoader.js';
+import { useChatWidth, CHAT_MIN_W } from '../hooks/useChatWidth.js';
+import type { ToastKind } from '../hooks/useToasts.js';
 import type { CiStatus, GhStatus, PRStatus, PullRequestMeta, ReviewEvent, StagedInlineComment, TrackedPR } from '../types.js';
 
 interface Identity {
@@ -42,6 +49,62 @@ const noopReply = async (_threadId: string, _body: string): Promise<void> => { /
  * Persisted as a single boolean (`'1'` / `'0'`) — applies to every PR until
  * the user flips it again. */
 const COMMENTS_VISIBLE_STORAGE_KEY = 'connor-review.commentsVisible.v1';
+
+const MAX_PENDING_CONTEXT = 4;
+
+export interface ChatRequest {
+  context: ChatContext | null;
+  message?: string;
+  nonce: number;
+}
+
+/** ChatContext values are flat objects of primitives; a missing key equals undefined. */
+function sameContext(a: ChatContext, b: ChatContext): boolean {
+  const ra = a as unknown as Record<string, unknown>;
+  const rb = b as unknown as Record<string, unknown>;
+  return [...new Set([...Object.keys(ra), ...Object.keys(rb)])].every((k) => ra[k] === rb[k]);
+}
+
+/** Attachments for the next chat send. The highlight snapshot has its own slot
+ * (a new highlight replaces the old one); "Ask in chat" chips append, unless
+ * the selection + chips are already full or the chip is already attached. */
+function usePendingChatContext(prKey: string | null) {
+  const [selection, setSelection] = useState<ChatContext[]>([]);
+  const [selectionRange, setSelectionRange] = useState<Range | null>(null);
+  const [chips, setChips] = useState<ChatContext[]>([]);
+  const selectionCountRef = useRef(0);
+  selectionCountRef.current = selection.length;
+  const pendingContext = useMemo(
+    () => [...selection, ...chips].slice(0, MAX_PENDING_CONTEXT),
+    [selection, chips],
+  );
+  const setSelectionAttachment = useCallback((ctx: ChatContext[] | null, range?: Range) => {
+    setSelection(ctx ?? []);
+    setSelectionRange(ctx && ctx.length > 0 && range ? range : null);
+  }, []);
+  const appendChip = useCallback((ctx: ChatContext) => setChips((c) => {
+    if (selectionCountRef.current + c.length >= MAX_PENDING_CONTEXT) return c;
+    if (c.some((existing) => sameContext(existing, ctx))) return c;
+    return [...c, ctx];
+  }), []);
+  const remove = useCallback((i: number) => {
+    if (i < selection.length) {
+      setSelection((s) => s.filter((_, j) => j !== i));
+      setSelectionRange(null);
+    } else setChips((c) => c.filter((_, j) => j !== i - selection.length));
+  }, [selection.length]);
+  const clear = useCallback(() => {
+    setSelection((s) => (s.length ? [] : s));
+    setSelectionRange(null);
+    setChips((c) => (c.length ? [] : c));
+  }, []);
+  useEffect(() => { clear(); }, [prKey, clear]);
+  /** Chip hover strengthens the page tint, but only for the selection slot. */
+  const hover = useCallback((i: number | null) => {
+    setChatSelectionHighlightStrong(i != null && i < selectionCountRef.current);
+  }, []);
+  return { pendingContext, setSelectionAttachment, appendChip, remove, clear, hover, selectionRange };
+}
 
 /** Material-design "refresh" icon. Defined inline using the EXACT same JSX
  * shape as CopyIcon / ChevronRightIcon in this codebase (numeric size prop,
@@ -89,29 +152,10 @@ interface Props {
   canNavigatePrev: boolean;
   canNavigateNext: boolean;
   /** Fire a toast notification (success/error/info). */
-  onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
+  onToast: (kind: ToastKind, message: string) => void;
   /** Reset a PR's local status — used to revert when a fire-and-forget API call fails. */
   onSetStatus: (id: Identity, status: PRStatus) => void;
   onClose: () => void;
-  /** Persistent Claude chat for this PR. Owned at App level. */
-  aiChat: AIChat | null;
-  /** Look up thread-reply Claude state by thread id. */
-  threadAIState: (threadId: string) => AIResponseState | null;
-  /** Append a user turn + fire Claude with the full chat history. Drawer
-   * passes either the summary-textarea draft (first turn) or the chat panel's
-   * own input (follow-ups). */
-  onAskAIChat: (userMessage: string) => void;
-  /** Drop the whole chat for this PR. */
-  onClearAIChat: () => void;
-  /** Fire an ask against a thread reply. */
-  onAskThreadAI: (threadId: string, draft: string, lineRange: { path: string; startLine?: number; endLine: number; side: 'LEFT' | 'RIGHT' }) => void;
-  onDismissThreadAI: (threadId: string) => void;
-  /** Persisted inline Claude threads anchored on the diff for this PR. */
-  localAIThreads: Array<AIChat & { anchor: LocalThreadAnchor; key: string }>;
-  /** Start or continue a local Claude thread at the given line anchor. */
-  onAskInlineAIForLine: (anchor: LocalThreadAnchor, draft: string) => void;
-  /** Dismiss a local Claude thread (× on the card). */
-  onDismissLocalAIThread: (anchor: LocalThreadAnchor) => void;
   /** Current conflict-resolution entry for this PR (null when there's none). */
   conflictResolution: import('../hooks/useConflictResolutions.js').ConflictResolutionEntry | null;
   /** Fire / re-fire the resolve flow for the open PR. */
@@ -142,6 +186,21 @@ interface Props {
   workflowLabelOf?: (workflowId: string) => string;
   /** Dismiss the stored workflow run entry (× on the card). */
   onDismissWorkflowRun?: (workflowId: string) => void;
+  /** Conversational chat for this PR (column beside the diff). Owned at App level. */
+  chat: PRChat | null;
+  onChatAsk: (message: string, context?: ChatContext[]) => void;
+  onChatStop: () => void;
+  onChatRetry: () => void;
+  onChatClear: () => void;
+  /** Called whenever the chat becomes visible for a PR or a reply settles while
+   * visible. Must be idempotent. */
+  onChatMarkRead: () => void;
+  /** A new nonce opens the chat, appends `context`, prefills `message`, and
+   * focuses the composer. */
+  chatRequest?: ChatRequest | null;
+  /** Called once a `chatRequest` nonce has been applied, so the owner can drop
+   * it and a remounted drawer doesn't replay it. */
+  onChatRequestHandled?: (nonce: number) => void;
 }
 
 export function ReviewDrawer(props: Props) {
@@ -149,15 +208,14 @@ export function ReviewDrawer(props: Props) {
     current, prs, pendingReviewId, latestGhStatus, latestCiStatus, latestCiUrl, viewedPaths,
     onViewedChange, onPendingReviewChange, onMetaLoaded, onAdvance, onNavigatePrev, onNavigateNext,
     canNavigatePrev, canNavigateNext, onToast, onSetStatus, onClose,
-    aiChat, threadAIState, onAskAIChat, onClearAIChat,
-    onAskThreadAI, onDismissThreadAI,
-    localAIThreads, onAskInlineAIForLine, onDismissLocalAIThread,
     conflictResolution, onResolveConflicts, onDismissConflictResolution,
     ciFix, onFixCi, onDismissCiFix,
     onRebase, rebaseRunning,
     reloadNonce,
     onOpenCiChecks,
     workflowRun, workflowLabelOf, onDismissWorkflowRun,
+    chat, onChatAsk, onChatStop, onChatRetry, onChatClear, onChatMarkRead,
+    chatRequest, onChatRequestHandled,
   } = props;
   const { meta, diff, loading, error, reload, metaFetchedAt } = usePRDetails(current);
   // GitHub-style +N -M totals for the PR header. Memoised on diff identity
@@ -192,7 +250,93 @@ export function ReviewDrawer(props: Props) {
     try { localStorage.setItem(COMMENTS_VISIBLE_STORAGE_KEY, commentsVisible ? '1' : '0'); }
     catch { /* quota / non-browser env — preference falls back to in-memory only */ }
   }, [commentsVisible]);
-  const drawerRef = useRef<HTMLElement | null>(null);
+  // The scrolling column (`.drawer-main`), not the <aside>.
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const asideRef = useRef<HTMLElement | null>(null);
+
+  const prKey = current ? `${current.owner}/${current.repo}#${current.number}` : null;
+  // `chatLayout` widens the drawer as soon as it opens (even while loading) so
+  // it doesn't jump from 70vw once meta lands; the panel itself needs meta.
+  const chatLayout = current?.source !== 'local' && meta?.source !== 'local';
+  const chatShown = chatLayout && !!meta && diff != null;
+  const drawerClass = `drawer${chatLayout ? ' drawer-chat-open' : ''}`;
+  const attachments = usePendingChatContext(prKey);
+  // The tint needs a visible chip to dismiss it, so it only paints while the chat is shown.
+  const selectionRange = attachments.selectionRange;
+  useEffect(() => {
+    if (!chatShown || !selectionRange) return;
+    setChatSelectionHighlight(selectionRange);
+    return () => setChatSelectionHighlight(null);
+  }, [chatShown, selectionRange]);
+
+  const { chatWidth, startChatResize, stopChatResize } = useChatWidth(asideRef);
+  useEffect(() => {
+    if (!chatShown) stopChatResize();
+  }, [chatShown, stopChatResize]);
+
+  // Latest callbacks via refs: App passes fresh closures every render, and
+  // these must not retrigger the effects below.
+  const onChatMarkReadRef = useRef(onChatMarkRead);
+  onChatMarkReadRef.current = onChatMarkRead;
+
+  const lastAiTurn = chat ? [...chat.turns].reverse().find((t) => t.role === 'ai') : undefined;
+  const settledReplyTs = lastAiTurn && !lastAiTurn.status ? lastAiTurn.ts : null;
+  useEffect(() => {
+    if (chatShown) onChatMarkReadRef.current();
+  }, [prKey, chatShown, settledReplyTs]);
+
+  const [focusSignal, setFocusSignal] = useState(0);
+  const [draftSignal, setDraftSignal] = useState<{ text: string; nonce: number } | undefined>(undefined);
+  // A chatRequest may arrive before the panel is mounted (meta still loading);
+  // prefill + focus are applied once it is.
+  const [pendingRequest, setPendingRequest] = useState<{ message?: string } | null>(null);
+  // Dropped on PR change during render, not in an effect: the consuming effect
+  // below would otherwise apply it to the new PR's composer in the same commit.
+  const [pendingRequestPr, setPendingRequestPr] = useState(prKey);
+  if (pendingRequestPr !== prKey) {
+    setPendingRequestPr(prKey);
+    setPendingRequest(null);
+  }
+  const askInChat = useCallback((context: ChatContext | null, message?: string) => {
+    if (context) attachments.appendChip(context);
+    setPendingRequest({ message });
+  }, [attachments.appendChip]);
+  const onChatRequestHandledRef = useRef(onChatRequestHandled);
+  onChatRequestHandledRef.current = onChatRequestHandled;
+  const handledRequestNonce = useRef<number | null>(null);
+  useEffect(() => {
+    if (!chatRequest || chatRequest.nonce === handledRequestNonce.current) return;
+    handledRequestNonce.current = chatRequest.nonce;
+    askInChat(chatRequest.context, chatRequest.message);
+    onChatRequestHandledRef.current?.(chatRequest.nonce);
+  }, [chatRequest, askInChat]);
+  useEffect(() => {
+    if (!pendingRequest || !chatShown) return;
+    const { message } = pendingRequest;
+    if (message != null) setDraftSignal((d) => ({ text: message, nonce: (d?.nonce ?? 0) + 1 }));
+    setFocusSignal((n) => n + 1);
+    setPendingRequest(null);
+  }, [pendingRequest, chatShown]);
+
+  // Highlighting in the main column attaches the selection to the next send.
+  const changeIndexRef = useRef(new Map<string, ChangeIndex>());
+  const onChangeIndex = useCallback((path: string, index: ChangeIndex | null) => {
+    if (index) changeIndexRef.current.set(path, index);
+    else changeIndexRef.current.delete(path);
+  }, []);
+  const lookupChange = useCallback<ChangeLookup>(
+    (path, key) => changeIndexRef.current.get(path)?.get(key) ?? null,
+    [],
+  );
+  const focusChatForSelection = useCallback(() => {
+    setPendingRequest({});
+  }, []);
+  useSelectionAttachment(drawerRef, attachments.setSelectionAttachment, focusChatForSelection, lookupChange);
+
+  const sendChat = (message: string) => {
+    onChatAsk(message, attachments.pendingContext);
+    attachments.clear();
+  };
 
   /** Fire `reload()` now, then again ~2s later. GitHub's GraphQL has
    * read-after-write eventual consistency — sometimes the just-created review
@@ -400,6 +544,14 @@ export function ReviewDrawer(props: Props) {
     if (current && meta && onMetaLoaded) onMetaLoaded(current, meta, metaFetchedAt ?? Date.now());
   }, [current?.owner, current?.repo, current?.number, meta?.headSha, metaFetchedAt]);
 
+  // Above the early returns below: hooks must run on every render.
+  const dangerFailing = !!meta && meta.source !== 'local' && (meta.ciContexts ?? []).some((c) => c.isFailure && /^danger\b/i.test(c.name));
+  const dangerRefs = useMemo(
+    () => (dangerFailing && current ? [{ owner: current.owner, repo: current.repo, number: current.number }] : []),
+    [dangerFailing, current?.owner, current?.repo, current?.number], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const dangerApprovals = useDangerApprovals(dangerRefs);
+  const dangerApproval = current ? dangerApprovals[dangerKey(current)] : undefined;
   if (!current) return null;
   // First-fetch states. On reloads of an already-loaded PR (posting a comment etc.)
   // we keep the previous meta + diff rendered so the user's scroll/thought process
@@ -412,10 +564,12 @@ export function ReviewDrawer(props: Props) {
       return (
         <>
           <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
-          <aside className="drawer">
-            <button type="button" className="drawer-close" onClick={onClose} aria-label="Close drawer">
-          <CloseIcon size={18} />
-        </button>
+          <aside className={drawerClass}>
+            {!chatShown && (
+          <button type="button" className="drawer-close" onClick={onClose} aria-label="Close drawer">
+            <CloseIcon size={18} />
+          </button>
+        )}
             <div className="drawer-error">
               <h3>Couldn't load this PR</h3>
               <p className="drawer-error-message">{error.message}</p>
@@ -431,10 +585,12 @@ export function ReviewDrawer(props: Props) {
     return (
       <>
         <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
-        <aside className="drawer">
+        <aside className={drawerClass}>
+          {!chatShown && (
           <button type="button" className="drawer-close" onClick={onClose} aria-label="Close drawer">
-          <CloseIcon size={18} />
-        </button>
+            <CloseIcon size={18} />
+          </button>
+        )}
           <div className="drawer-loading" role="status" aria-live="polite">
             <ShaderLoader label="Loading diff" />
             <span className="drawer-loading-label">Loading diff…</span>
@@ -451,6 +607,8 @@ export function ReviewDrawer(props: Props) {
   // of canSubmit so a merged/closed self-PR still hides Approve
   // rather than showing a disabled button.
   const canApprove = !APP_CONFIG.myPRsAuthor || meta.authorLogin !== APP_CONFIG.myPRsAuthor;
+  // Mirrors the server, which lets chat edit and push only on the gh user's own open PRs.
+  const isOwnPR = !!APP_CONFIG.myPRsAuthor && meta.authorLogin?.toLowerCase() === APP_CONFIG.myPRsAuthor.toLowerCase() && meta.state === 'OPEN';
   const canNext = true;
 
   const submitReview = (event: ReviewEvent) => {
@@ -479,7 +637,7 @@ export function ReviewDrawer(props: Props) {
         } else {
           await api.createReview(target.owner, target.repo, target.number, { event, body });
         }
-        onToast('success', `${pastTenseVerb} ${prRef}`);
+        onToast(event === 'APPROVE' ? 'approved' : 'success', `${pastTenseVerb} ${prRef}`);
         // Auto-label rules fire on actual feedback events only. APPROVE is not
         // "comments left" — it's the opposite — so we skip the rule there. The
         // standalone-comment + thread-reply paths above always trigger, since
@@ -502,13 +660,21 @@ export function ReviewDrawer(props: Props) {
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
-      <aside className="drawer" aria-label="Review drawer" ref={drawerRef}>
-        <button type="button" className="drawer-close" onClick={onClose} aria-label="Close drawer">
-          <CloseIcon size={18} />
-        </button>
+      <aside
+        className={`${drawerClass} review-drawer`}
+        aria-label="Review drawer"
+        ref={asideRef}
+        style={chatShown ? ({ '--chat-w': `min(${chatWidth}px, calc((100vw - 48px) / 2))` } as CSSProperties) : undefined}
+      >
+      <div className="drawer-main" ref={drawerRef}>
+        {!chatShown && (
+          <button type="button" className="drawer-close" onClick={onClose} aria-label="Close drawer">
+            <CloseIcon size={18} />
+          </button>
+        )}
         <button
           type="button"
-          className="drawer-refresh"
+          className={`drawer-refresh${chatShown ? ' drawer-refresh-corner' : ''}`}
           onClick={() => reload()}
           disabled={loading}
           aria-label="Refresh this PR's diff + threads"
@@ -535,7 +701,9 @@ export function ReviewDrawer(props: Props) {
         onResolveConflicts={meta.source === 'local' ? undefined : onResolveConflicts}
         diffStats={diffStats}
         onOpenCiChecks={meta.source === 'local' ? undefined : onOpenCiChecks}
+        dangerApproval={meta.source === 'local' ? undefined : dangerApproval}
       />
+      {meta.source !== 'local' && dangerApproval && <DangerApprovalBanner approval={dangerApproval} prTitle={meta.title} prUrl={meta.url} />}
       {meta.source !== 'local' && <PRDescription bodyHtml={meta.bodyHtml} />}
       {/* The two Claude-driven fix-status cards sit immediately below the PR
           description so they're impossible to miss when something needs the
@@ -566,20 +734,11 @@ export function ReviewDrawer(props: Props) {
         />
       )}
       {meta.source !== 'local' && <ReviewSummaryList reviews={meta.reviews ?? []} comments={meta.comments ?? []} />}
-      {meta.source !== 'local' && (
-        <AIChatPanel
-          chat={aiChat}
-          onAsk={onAskAIChat}
-          onClear={onClearAIChat}
-        />
-      )}
       {meta.source !== 'local' && commentsVisible && (
         <ConversationsList
           threads={meta.reviewThreads}
           onReply={reply}
-          aiStateFor={threadAIState}
-          onAskAI={onAskThreadAI}
-          onDismissAI={onDismissThreadAI}
+          onAskInChat={askInChat}
         />
       )}
       <DiffViewer
@@ -600,15 +759,8 @@ export function ReviewDrawer(props: Props) {
         onAddToReview={meta.source === 'local' ? noopAsync : addToReview}
         onReply={meta.source === 'local' ? noopReply : reply}
         commentsEnabled={meta.source !== 'local'}
-        // Inline composer Ask AI: persisted local-only thread anchored to the line range.
-        onAskInlineClaude={meta.source === 'local' ? undefined : onAskInlineAIForLine}
-        localAIThreads={(meta.source === 'local' || !commentsVisible) ? [] : localAIThreads}
-        onAskLocalThread={meta.source === 'local' ? undefined : onAskInlineAIForLine}
-        onDismissLocalThread={meta.source === 'local' ? undefined : onDismissLocalAIThread}
-        // InlineThreadCard Ask AI: persisted at App level. Drawer hands the threadId + draft to the parent.
-        threadAiStateFor={threadAIState}
-        onAskThreadAI={onAskThreadAI}
-        onDismissThreadAI={onDismissThreadAI}
+        onAskInChat={meta.source === 'local' ? undefined : askInChat}
+        onChangeIndex={onChangeIndex}
       />
       {meta.source === 'local' ? (
         <LocalReviewFooter
@@ -659,18 +811,41 @@ export function ReviewDrawer(props: Props) {
           failingCheckCount={(meta.ciContexts ?? []).filter((c) => c.isFailure).length}
           onRebase={onRebase}
           rebaseRunning={!!rebaseRunning}
-          onAskAI={() => {
-            // Drain the summary textarea into the chat as the next user turn,
-            // then clear it so the box is free for an actual review summary.
-            const draft = summary.trim();
-            if (!draft) return;
-            onAskAIChat(draft);
-            setSummary('');
-          }}
-          aiChatLoading={aiChat?.turns.some((t) => t.loading) ?? false}
         />
       )}
       {error && <ErrorToast message={error.message} onDismiss={() => { /* user can reload */ }} />}
+      </div>
+      {chatShown && (
+        <div className="drawer-chat">
+          <div
+            className="drawer-chat-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize chat"
+            aria-valuenow={chatWidth}
+            aria-valuemin={CHAT_MIN_W}
+            onMouseDown={startChatResize}
+          />
+          <PRChatPanel
+            key={prKey}
+            chat={chat}
+            onSend={sendChat}
+            onStop={onChatStop}
+            onRetry={onChatRetry}
+            onClear={onChatClear}
+            onClose={onClose}
+            pendingContext={attachments.pendingContext}
+            onRemovePendingContext={attachments.remove}
+            onHoverPendingContext={attachments.hover}
+            focusSignal={focusSignal}
+            draftSignal={draftSignal}
+            {...(isOwnPR ? {
+              emptyState: 'Ask about this PR or ask for a change. Claude works in a checkout of this PR\'s branch and can commit and push to it.',
+              placeholder: 'Ask about or change this PR… (Enter to send · Shift+Enter for newline)',
+            } : {})}
+          />
+        </div>
+      )}
       </aside>
     </>
   );

@@ -11,10 +11,10 @@ function makeTeamPR(over: Partial<TeamPR> = {}): TeamPR {
   return {
     id: 'PR_1',
     number: 100,
-    title: 'A team-alerts PR',
+    title: 'A team-oncall PR',
     url: 'https://github.com/acme/monorepo/pull/100',
     authorLogin: 'octocat',
-    owner: 'Acme',
+    owner: 'acme',
     repo: 'monorepo',
     isDraft: true,
     state: 'OPEN',
@@ -22,7 +22,7 @@ function makeTeamPR(over: Partial<TeamPR> = {}): TeamPR {
     reviewDecision: 'REVIEW_REQUIRED',
     ciStatus: 'PENDING',
     ciUrl: null,
-    labels: [{ name: 'team-alerts', color: 'b60205' }],
+    labels: [{ name: 'team-oncall', color: 'b60205' }],
     baseRefName: 'main',
     headRefName: 'f/r',
     headSha: 'sha-100',
@@ -37,7 +37,7 @@ describe('useLabeledPRs', () => {
 
   it('does not fetch on mount — caller must call fetch()', async () => {
     let called = 0;
-    server.use(http.get('/api/labeled-prs', () => { called++; return HttpResponse.json({ label: 'team-alerts', prs: [] }); }));
+    server.use(http.get('/api/labeled-prs', () => { called++; return HttpResponse.json({ label: 'team-oncall', prs: [] }); }));
     const { result } = renderHook(() => useLabeledPRs());
     // Yield a few microtasks; nothing should fire.
     await new Promise((r) => setTimeout(r, 30));
@@ -48,7 +48,7 @@ describe('useLabeledPRs', () => {
 
   it('fetches when fetch() is called, hydrates prs/members, marks hasLoaded', async () => {
     server.use(http.get('/api/labeled-prs', () => HttpResponse.json({
-      label: 'team-alerts',
+      label: 'team-oncall',
       prs: [makeTeamPR({ number: 1, title: 'one' }), makeTeamPR({ number: 2, title: 'two' })],
     })));
     const { result } = renderHook(() => useLabeledPRs());
@@ -63,7 +63,7 @@ describe('useLabeledPRs', () => {
   it('overlays persisted per-PR local status onto fresh API responses', async () => {
     localStorage.setItem(STATUS_KEY, JSON.stringify({ 'acme/monorepo#1': 'reviewed' }));
     server.use(http.get('/api/labeled-prs', () => HttpResponse.json({
-      label: 'team-alerts',
+      label: 'team-oncall',
       prs: [makeTeamPR({ number: 1 }), makeTeamPR({ number: 2 })],
     })));
     const { result } = renderHook(() => useLabeledPRs());
@@ -74,12 +74,12 @@ describe('useLabeledPRs', () => {
 
   it('setStatus updates an entry and persists to localStorage', async () => {
     server.use(http.get('/api/labeled-prs', () => HttpResponse.json({
-      label: 'team-alerts',
+      label: 'team-oncall',
       prs: [makeTeamPR({ number: 1 })],
     })));
     const { result } = renderHook(() => useLabeledPRs());
     await act(async () => { await result.current.fetch(); });
-    act(() => result.current.setStatus({ owner: 'Acme', repo: 'monorepo', number: 1 }, 'approved'));
+    act(() => result.current.setStatus({ owner: 'acme', repo: 'monorepo', number: 1 }, 'approved'));
     expect(result.current.prs[0].status).toBe('approved');
     expect(JSON.parse(localStorage.getItem(STATUS_KEY)!)['acme/monorepo#1']).toBe('approved');
   });
@@ -107,7 +107,7 @@ describe('useLabeledPRs', () => {
     let firstCall = true;
     server.use(http.get('/api/labeled-prs', () => {
       if (firstCall) { firstCall = false; return HttpResponse.json({ code: 'INTERNAL', message: 'flake' }, { status: 500 }); }
-      return HttpResponse.json({ label: 'team-alerts', prs: [makeTeamPR()] });
+      return HttpResponse.json({ label: 'team-oncall', prs: [makeTeamPR()] });
     }));
     const { result } = renderHook(() => useLabeledPRs());
     await act(async () => { await result.current.fetch(); });
@@ -122,7 +122,7 @@ describe('useLabeledPRs', () => {
     server.use(http.get('/api/labeled-prs', async () => {
       calls++;
       await new Promise((r) => setTimeout(r, 20));
-      return HttpResponse.json({ label: 'team-alerts', prs: [] });
+      return HttpResponse.json({ label: 'team-oncall', prs: [] });
     }));
     const { result } = renderHook(() => useLabeledPRs());
     await act(async () => {

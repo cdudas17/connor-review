@@ -40,7 +40,7 @@ export interface AppConfig {
   markReadyAddLabels: string[];
   /** Labels to REMOVE when clicking "Mark ready for review" on a draft PR. Empty = no-op. */
   markReadyRemoveLabels: string[];
-  /** When set (e.g. 'Acme'), the floating "My open issues" panel only fetches
+  /** When set (e.g. 'acme'), the floating "My open issues" panel only fetches
    * issues from this GitHub org/user. Empty = no filter (everything `gh` can see). */
   myIssuesOwner: string;
   /** Short repo names (matching the PR's GitHub repo name) where merging is
@@ -55,7 +55,7 @@ export interface AppConfig {
    * Approve, Request changes, standalone inline comment, thread reply, or submit-pending.
    * (Not fired for staged/pending reviews — only when something becomes visible upstream.)
    * Best-effort: failure to add a label only toasts; it doesn't undo the user's action.
-   * Example: { newtonry: ['Comments left by reviewer'] }
+   * Example: { octocat: ['Comments left by reviewer'] }
    */
   autoLabelOnReview: Record<string, string[]>;
   /**
@@ -68,6 +68,13 @@ export interface AppConfig {
    * and `config.local.example.ts` for usage.
    */
   prWorkflows: PrWorkflow[];
+  /** Label to apply when clicking a row's "Request fresh-eyes review" eye
+   *  icon. Empty disables the icon entirely (icon does not render). */
+  freshEyesLabel: string;
+  /** Short repo names (matching the PR's GitHub repo name) where the
+   *  fresh-eyes eye icon should render. Empty = never render. Set to
+   *  e.g. ['monorepo', 'web'] to enable on those two repos. */
+  freshEyesRepos: string[];
   /** Optional Google Calendar embed URL. When set, the Calendar tab
    *  gains an Agenda ↔ Embed toggle; in Embed mode the tab renders
    *  this URL inside an iframe instead of the gcalcli-driven agenda
@@ -92,6 +99,8 @@ const DEFAULTS: AppConfig = {
   myIssuesOwner: '',
   trunkMergeRepos: [],
   prWorkflows: [],
+  freshEyesLabel: '',
+  freshEyesRepos: [],
   calendarIframeUrl: '',
 };
 
