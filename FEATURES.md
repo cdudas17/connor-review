@@ -223,7 +223,9 @@ the review drawer in `web/src/App.tsx`.
 **What it does.** Unified + split toggle, expand-context arrows between
 hunks (▲ ▼ Octicon-style), intra-line edit highlights (the GitHub
 "changed-word" tinting), per-file "Viewed" checkbox that collapses the
-file card.
+file card. Paths matching `autoViewedPaths` in `web/src/config.ts`
+(default `.rbi`) start collapsed as Viewed; unchecking one sticks for that
+PR. Add patterns there, or in `config.local.ts` (which replaces the list).
 
 **Files.** `web/src/components/DiffViewer.tsx` (+ subcomponents in the
 same folder).

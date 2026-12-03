@@ -27,6 +27,7 @@ import { ShaderLoader } from './ShaderLoader.js';
 import { useChatWidth, CHAT_MIN_W } from '../hooks/useChatWidth.js';
 import type { ToastKind } from '../hooks/useToasts.js';
 import type { CiStatus, GhStatus, PRStatus, PullRequestMeta, ReviewEvent, StagedInlineComment, TrackedPR } from '../types.js';
+import type { ViewedPaths } from '../hooks/useViewedPaths.js';
 
 interface Identity {
   owner: string;
@@ -140,7 +141,7 @@ interface Props {
   latestGhStatus?: GhStatus | null;
   latestCiStatus?: CiStatus;
   latestCiUrl?: string | null;
-  viewedPaths: Set<string>;
+  viewedPaths: ViewedPaths;
   onViewedChange: (path: string, viewed: boolean) => void;
   onPendingReviewChange: (id: Identity, reviewId: string | null) => void;
   onMetaLoaded?: (id: Identity, meta: PullRequestMeta, fetchedAt: number) => void;

@@ -22,6 +22,7 @@ import type { ReviewThread, StagedInlineComment } from '../types.js';
 import type { ChatContext } from '../lib/chatStream.js';
 import { threadChatContext } from '../lib/threadChatContext.js';
 import type { LineRef } from '../lib/selectionContext.js';
+import type { ViewedPaths } from '../hooks/useViewedPaths.js';
 
 /** Per-file map of rendered change key → (side, line), including rows added by Expand context. */
 export type ChangeIndex = Map<string, LineRef>;
@@ -36,7 +37,7 @@ export interface DiffViewerProps {
    * of the GitHub Contents API. */
   pr: { owner: string; repo: string; number: number; baseRef: string; source?: 'github' | 'local'; localPath?: string };
   /** Per-path "Viewed" state from App-level storage. */
-  viewedPaths: Set<string>;
+  viewedPaths: ViewedPaths;
   onViewedChange: (path: string, viewed: boolean) => void;
   /** Post a new thread immediately as a standalone PR comment. */
   onCommitComment: (c: StagedInlineComment) => Promise<void>;

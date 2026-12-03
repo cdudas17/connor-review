@@ -84,6 +84,9 @@ export interface AppConfig {
    *  session is signed into a Google account that has access.
    *  Empty = no toggle, tab behaves exactly as before. */
   calendarIframeUrl: string;
+  /** Diff paths that start collapsed as Viewed (generated or config files). Unchecking
+   *  one sticks for that PR. Setting this in config.local.ts replaces the defaults. */
+  autoViewedPaths: RegExp[];
 }
 
 const DEFAULTS: AppConfig = {
@@ -102,6 +105,7 @@ const DEFAULTS: AppConfig = {
   freshEyesLabel: '',
   freshEyesRepos: [],
   calendarIframeUrl: '',
+  autoViewedPaths: [/\.rbi$/],
 };
 
 // Vite's import.meta.glob lets us optionally pull in config.local.ts if it

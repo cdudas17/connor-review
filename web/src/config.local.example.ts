@@ -123,4 +123,6 @@ export const APP_CONFIG: Partial<AppConfig> = {
     //   },
     // },
   ],
+  // Diff paths that start collapsed as Viewed. Replaces the default [/\.rbi$/].
+  // autoViewedPaths: [/\.rbi$/, /(^|\/)schema\.rb$/, /\.lock$/],
 };
