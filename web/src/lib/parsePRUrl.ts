@@ -86,6 +86,8 @@ export function parsePRUrls(input: string, opts?: { defaultRepo?: { owner: strin
     prs.push({ owner, repo, number: Number(num) });
   }
 
+  const explicit = [...prs];
+
   // 3) Bare `#N` refs, paired with the most recent preceding repo mention.
   //    Falls back to `opts.defaultRepo` when the message never named a
   //    repo (e.g. Slack replies where the parent thread had the context).
@@ -107,6 +109,9 @@ export function parsePRUrls(input: string, opts?: { defaultRepo?: { owner: strin
     // directly before the `#`).
     const before = trimmed.slice(Math.max(0, idx - 40), idx);
     if (/[\w.-]+\/[\w.-]+$/.test(before)) continue;
+    // Slack link text like `web #12` sits next to its pasted URL; don't add #12 again in another repo.
+    const named = /([\w.-]+)\s?$/.exec(before)?.[1];
+    if (named && explicit.some((p) => p.repo === named && p.number === Number(m[1]))) continue;
     // Find the most recent repo mention that comes before this ref.
     const nearest = mentions.filter((r) => r.index < idx).pop();
     const repoCtx = nearest ?? opts?.defaultRepo;

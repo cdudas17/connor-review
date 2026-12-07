@@ -127,4 +127,18 @@ https://github.com/acme/monorepo/pull/3`;
       { owner: 'acme', repo: 'monorepo', number: 200 },
     ]);
   });
+
+  it('does not re-add a `repo #N` link label in the default repo when its URL is pasted', () => {
+    const input = [
+      'Alert on backend errors (alerts-gitops #1372 (https://github.com/acme/alerts-gitops/pull/1372))',
+      'Fix logging (ruby-foundation#5737 (https://github.com/acme/ruby-foundation/pull/5737))',
+      'Unrelated follow-up #99',
+    ].join('\n');
+    const result = parsePRUrls(input, { defaultRepo: { owner: 'acme', repo: 'monorepo' } });
+    expect(result.prs).toEqual([
+      { owner: 'acme', repo: 'alerts-gitops', number: 1372 },
+      { owner: 'acme', repo: 'ruby-foundation', number: 5737 },
+      { owner: 'acme', repo: 'monorepo', number: 99 },
+    ]);
+  });
 });
