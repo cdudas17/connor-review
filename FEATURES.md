@@ -375,7 +375,7 @@ propagation so clicks don't open the drawer.
 `web/src/components/{Conflict,Gh,Ci,Status,Claude}Badge.tsx`.
 
 ### 3.11 PR-row auto-merge toggle + Trunk merge-queue support
-**What it does.** Icon-only square button per row + drawer footer. Three
+**What it does.** Icon-only square button per row (My PRs and Added PRs tabs) + drawer footer. Three
 states: off (outlined), on (filled green), queued (amber when the PR is
 approved + the merge queue has accepted it). For repos in
 `trunkMergeRepos`, calls Trunk via `/trunk merge` PR-comment shim instead

@@ -1305,8 +1305,6 @@ export function App() {
         ciFixStateFor={(t) => ciFixes.stateFor(t)}
         rebasingFor={(t) => rebasesRunning.has(`${t.owner}/${t.repo}#${t.number}`)}
         onOpenCiChecks={(t) => setCiChecksTarget(t)}
-        // Only on the My PRs tab — those are PRs the viewer can typically merge.
-        // Fire-and-forget toggle: optimistically flip the row, toast on failure.
         showCopyLink={tab === 'mine'}
         workflows={tab === 'mine' ? mergedWorkflows : undefined}
         workflowStateFor={tab === 'mine' ? workflowRuns.stateFor : undefined}
@@ -1341,7 +1339,7 @@ export function App() {
             }
           },
         } : undefined}
-        onToggleAutoMerge={tab === 'mine' ? (id) => {
+        onToggleAutoMerge={tab === 'mine' || tab === 'my' ? (id) => {
           const target = activePRs.find((p) => p.owner === id.owner && p.repo === id.repo && p.number === id.number);
           const isTrunk = (APP_CONFIG.trunkMergeRepos ?? []).includes(id.repo);
           // Optimistic flip. If the PR is already approved when enabling, also
@@ -1357,8 +1355,10 @@ export function App() {
             : { autoMergeEnabled: false, mergeQueueQueued: false };
           const inMine = !!target && minePRs.prs.some((p) => same(p, id));
           const inAdded = !!target && mineAddedPRs.prs.some((p) => same(p, id));
+          const inTracked = !!target && myPRs.prs.some((p) => same(p, id));
           if (target && inMine) minePRs.update(target, optimisticPatch);
           if (target && inAdded) mineAddedPRs.update(target, optimisticPatch);
+          if (target && inTracked) myPRs.update(target, optimisticPatch);
           const prRef = `${id.owner}/${id.repo}#${id.number}`;
           const apiCall = isTrunk
             ? api.trunkMerge(id.owner, id.repo, id.number, { action: id.currentlyEnabled ? 'cancel' : 'enable' })
@@ -1385,6 +1385,7 @@ export function App() {
                   const truth = { autoMergeEnabled: meta.autoMergeRequest != null, mergeQueueQueued: meta.mergeQueueEntry != null };
                   if (inMine) minePRs.update(target, truth);
                   if (inAdded) mineAddedPRs.update(target, truth);
+                  if (inTracked) myPRs.update(target, truth);
                 } catch { /* keep the optimistic state — better than blanking */ }
               };
               sync();
@@ -1395,6 +1396,7 @@ export function App() {
               const revert = { autoMergeEnabled: id.currentlyEnabled, mergeQueueQueued: !!target?.mergeQueueQueued };
               if (target && inMine) minePRs.update(target, revert);
               if (target && inAdded) mineAddedPRs.update(target, revert);
+              if (target && inTracked) myPRs.update(target, revert);
               addToast('error', isTrunk
                 ? `Failed to post Trunk comment for ${prRef}: ${(e as Error).message}`
                 : `Failed to toggle merge-when-ready for ${prRef}: ${(e as Error).message}`);
