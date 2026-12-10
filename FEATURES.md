@@ -379,7 +379,9 @@ propagation so clicks don't open the drawer.
 states: off (outlined), on (filled green), queued (amber when the PR is
 approved + the merge queue has accepted it). For repos in
 `trunkMergeRepos`, calls Trunk via `/trunk merge` PR-comment shim instead
-of GitHub native auto-merge. Optimistic flip + refetch to confirm.
+of GitHub native auto-merge. Optimistic flip + refetch to confirm. GitHub
+refuses auto-merge on a PR that is already mergeable ("clean status"); the
+server then squash-merges it directly, pinned to the head SHA it saw.
 
 **Files.** `web/src/components/PRList.tsx` (per-row toggle),
 `server/src/routes/pulls.ts` (`/auto-merge`, `/trunk-merge`).

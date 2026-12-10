@@ -492,8 +492,8 @@ export function ReviewDrawer(props: Props) {
         await api.disableAutoMerge(current.owner, current.repo, current.number);
         onToast('success', `Cancelled merge-when-ready for ${prRef}`);
       } else {
-        await api.enableAutoMerge(current.owner, current.repo, current.number);
-        onToast('success', `Merge when ready enabled for ${prRef}`);
+        const res = await api.enableAutoMerge(current.owner, current.repo, current.number);
+        onToast('success', res.merged ? `Merged ${prRef}` : `Merge when ready enabled for ${prRef}`);
       }
       reloadWithCatchup();
     } catch (e) {

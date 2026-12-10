@@ -261,7 +261,8 @@ export const api = {
     return call(`/api/pulls/${owner}/${repo}/${number}/ready-for-review`, { method: 'POST' });
   },
   /** Enable GitHub's auto-merge ("merge when ready"). Defaults to SQUASH method. */
-  enableAutoMerge(owner: string, repo: string, number: number, opts?: { mergeMethod?: 'MERGE' | 'SQUASH' | 'REBASE' }): Promise<{ autoMergeRequest: { mergeMethod: 'MERGE' | 'SQUASH' | 'REBASE'; enabledBy: string | null; enabledAt: string | null } | null }> {
+  /** `merged: true` when the PR was already mergeable, so the server merged it instead. */
+  enableAutoMerge(owner: string, repo: string, number: number, opts?: { mergeMethod?: 'MERGE' | 'SQUASH' | 'REBASE' }): Promise<{ autoMergeRequest: { mergeMethod: 'MERGE' | 'SQUASH' | 'REBASE'; enabledBy: string | null; enabledAt: string | null } | null; merged?: true }> {
     return call(`/api/pulls/${owner}/${repo}/${number}/auto-merge`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -1366,7 +1366,15 @@ export function App() {
               ? api.disableAutoMerge(id.owner, id.repo, id.number)
               : api.enableAutoMerge(id.owner, id.repo, id.number));
           apiCall
-            .then(async () => {
+            .then(async (result) => {
+              if (result && 'merged' in result && result.merged) {
+                const mergedPatch = { ghStatus: 'merged' as const, autoMergeEnabled: false, mergeQueueQueued: false };
+                if (target && inMine) minePRs.update(target, mergedPatch);
+                if (target && inAdded) mineAddedPRs.update(target, mergedPatch);
+                if (target && inTracked) myPRs.update(target, mergedPatch);
+                addToast('success', `Merged ${prRef}`);
+                return;
+              }
               if (isTrunk) {
                 addToast('success', id.currentlyEnabled
                   ? `Posted /trunk cancel on ${prRef}`

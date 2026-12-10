@@ -20,3 +20,11 @@ export const DISABLE_AUTO_MERGE_MUTATION = /* GraphQL */ `
     }
   }
 `;
+
+export const MERGE_PULL_REQUEST_MUTATION = /* GraphQL */ `
+  mutation MergePullRequest($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod, $expectedHeadOid: GitObjectID) {
+    mergePullRequest(input: { pullRequestId: $pullRequestId, mergeMethod: $mergeMethod, expectedHeadOid: $expectedHeadOid }) {
+      pullRequest { id merged }
+    }
+  }
+`;

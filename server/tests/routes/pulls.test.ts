@@ -307,6 +307,31 @@ describe('pulls routes', () => {
     await app.close();
   });
 
+  it('POST /auto-merge merges directly when GitHub says the PR is already clean', async () => {
+    mocked.mockResolvedValueOnce(PR_GRAPHQL_RESPONSE);
+    mocked.mockRejectedValueOnce(new GhCliError('GH_API_ERROR', 'gh api graphql --input - failed: gh: Pull request Pull request is in clean status', ''));
+    mocked.mockResolvedValueOnce(JSON.stringify({ data: { mergePullRequest: { pullRequest: { id: 'PR_abc', merged: true } } } }));
+    const app = await buildServer();
+    const res = await app.inject({ method: 'POST', url: '/api/pulls/acme/monorepo/1/auto-merge', payload: {} });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ autoMergeRequest: null, merged: true });
+    const body = JSON.parse((mocked.mock.calls[2][1] as { input: string }).input);
+    expect(body.query).toContain('mergePullRequest');
+    expect(body.variables).toMatchObject({ pullRequestId: 'PR_abc', mergeMethod: 'SQUASH' });
+    expect(body.variables.expectedHeadOid).toBeTruthy();
+    await app.close();
+  });
+
+  it('POST /auto-merge still fails on other GitHub errors', async () => {
+    mocked.mockResolvedValueOnce(PR_GRAPHQL_RESPONSE);
+    mocked.mockRejectedValueOnce(new GhCliError('GH_API_ERROR', 'gh: Pull request is not mergeable', ''));
+    const app = await buildServer();
+    const res = await app.inject({ method: 'POST', url: '/api/pulls/acme/monorepo/1/auto-merge', payload: {} });
+    expect(res.statusCode).not.toBe(200);
+    expect(mocked).toHaveBeenCalledTimes(2);
+    await app.close();
+  });
+
   it('DELETE /auto-merge disables auto-merge', async () => {
     mocked.mockResolvedValueOnce(PR_GRAPHQL_RESPONSE);
     mocked.mockResolvedValueOnce(JSON.stringify({

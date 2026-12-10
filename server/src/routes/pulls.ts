@@ -16,7 +16,7 @@ import { gitExec, GitCliError } from '../lib/gitExec.js';
 import { getFixCiPrompt } from '../prompts/index.js';
 import { FIX_CI_PROMPT_VERSION, emitFixCiEvent } from '../lib/fixCiTelemetry.js';
 import { randomUUID } from 'node:crypto';
-import { ENABLE_AUTO_MERGE_MUTATION, DISABLE_AUTO_MERGE_MUTATION } from '../queries/autoMerge.graphql.js';
+import { ENABLE_AUTO_MERGE_MUTATION, MERGE_PULL_REQUEST_MUTATION, DISABLE_AUTO_MERGE_MUTATION } from '../queries/autoMerge.graphql.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -979,12 +979,30 @@ export async function registerPullsRoutes(app: FastifyInstance): Promise<PullsCa
     const params = parsePullParams(req.params);
     const mergeMethod = req.body?.mergeMethod ?? 'SQUASH';
     const meta = metaCache.get(metaKey(params)) ?? (await fetchMeta(params.owner, params.repo, params.number));
-    const out = await ghExec(['api', 'graphql', '--input', '-'], {
-      input: JSON.stringify({
-        query: ENABLE_AUTO_MERGE_MUTATION,
-        variables: { pullRequestId: meta.id, mergeMethod },
-      }),
-    });
+    // GitHub refuses auto-merge on a PR that is mergeable right now ("clean status"); merge it instead.
+    const isClean = (msg: string) => /clean status/i.test(msg);
+    const mergeNow = async () => {
+      await ghExec(['api', 'graphql', '--input', '-'], {
+        input: JSON.stringify({
+          query: MERGE_PULL_REQUEST_MUTATION,
+          variables: { pullRequestId: meta.id, mergeMethod, expectedHeadOid: meta.headSha },
+        }),
+      });
+      metaCache.set(metaKey(params), { ...meta, autoMergeRequest: null, state: 'MERGED', merged: true });
+      return { autoMergeRequest: null, merged: true as const };
+    };
+    let out: string;
+    try {
+      out = await ghExec(['api', 'graphql', '--input', '-'], {
+        input: JSON.stringify({
+          query: ENABLE_AUTO_MERGE_MUTATION,
+          variables: { pullRequestId: meta.id, mergeMethod },
+        }),
+      });
+    } catch (e) {
+      if (isClean((e as Error).message)) return mergeNow();
+      throw e;
+    }
     const parsed = JSON.parse(out) as {
       data?: { enablePullRequestAutoMerge?: { pullRequest?: { id: string; autoMergeRequest?: { mergeMethod?: string; enabledAt?: string; enabledBy?: { login?: string } } } } };
       errors?: Array<{ message?: string }>;
@@ -992,6 +1010,7 @@ export async function registerPullsRoutes(app: FastifyInstance): Promise<PullsCa
     const pr = parsed.data?.enablePullRequestAutoMerge?.pullRequest;
     if (!pr) {
       const detail = (parsed.errors ?? []).map((e) => e.message).filter(Boolean).join('; ');
+      if (isClean(detail)) return mergeNow();
       throw new Error(detail ? `Auto-merge failed: ${detail}` : 'Auto-merge mutation returned no pullRequest');
     }
     // Patch the cache so the next list refresh / drawer reload sees it on without
