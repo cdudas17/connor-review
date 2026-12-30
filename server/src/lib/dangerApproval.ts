@@ -3,9 +3,9 @@ import { flattenCiContexts } from './ciUrl.js';
 
 export interface DangerTeam {
   name: string;
-  /** e.g. `@Acme/widgets`; absent when Danger lists individual reviewers instead. */
+  /** e.g. `@Acme/widgets`; absent when Danger lists only individual reviewers. */
   githubTeam?: string;
-  /** e.g. `['@alice', '@bob']`; Danger's newer format names reviewers instead of a GitHub team. */
+  /** e.g. `['@alice', '@bob']`; present when Danger names them, with or without a GitHub team. */
   reviewers?: string[];
   /** e.g. `#widgets-reviews` */
   slackChannel: string;
@@ -32,8 +32,8 @@ export interface DangerApproval {
 type Ref = { owner: string; repo: string; number: number };
 
 const APPROVAL_ERROR = 'You are modifying protected files.';
-// Who-approves is either `GitHub: @Org/team` or `Reviewers: @a, @b, …`.
-const TEAM_RE = /<li><b>([^<]+)<\/b><br\s*\/?><i>(GitHub|Reviewers):\s*([^<]*?)<br\s*\/?>Slack:\s*(#[\w.-]+)<\/i><ul>([\s\S]*?)<\/ul>/g;
+// Who-approves is `GitHub: @Org/team`, `Reviewers: a, b, …`, or both lines in that order.
+const TEAM_RE = /<li><b>([^<]+)<\/b><br\s*\/?><i>(?:GitHub:\s*([^<]*?)<br\s*\/?>)?(?:Reviewers:\s*([^<]*?)<br\s*\/?>)?Slack:\s*(#[\w.-]+)<\/i><ul>([\s\S]*?)<\/ul>/g;
 const CELL_SPLIT = /<td data-sticky="(?:true|false)">/;
 const HEADING_RE = /^\s*<(?:b|h1)>([^<]+)<\/(?:b|h1)>/;
 const REVIEWS_RE = /^(\d+) approving reviews? required/i;
@@ -56,13 +56,15 @@ export function parseDangerComment(body: string): { teams: DangerTeam[]; reviews
     const title = decode(heading);
     const reviews = title.match(REVIEWS_RE);
     if (title === APPROVAL_ERROR) {
-      teams = [...cell.matchAll(TEAM_RE)].map((m) => {
-        const handles = [...m[3].matchAll(/@[\w./-]+/g)].map((h) => h[0]);
+      teams = [...cell.matchAll(TEAM_RE)].map(([, name, github, logins, slackChannel, files]) => {
+        // Logins come with or without a leading `@`.
+        const reviewers = logins?.split(',').map((l) => l.trim().replace(/^@/, '')).filter(Boolean).map((l) => `@${l}`);
         return {
-          name: decode(m[1]),
-          ...(m[2] === 'GitHub' ? { githubTeam: handles[0] ?? decode(m[3]) } : { reviewers: handles }),
-          slackChannel: m[4],
-          files: [...m[5].matchAll(/<li>([^<]+)<\/li>/g)].map((f) => decode(f[1])),
+          name: decode(name),
+          ...(github ? { githubTeam: decode(github) } : {}),
+          ...(reviewers ? { reviewers } : {}),
+          slackChannel,
+          files: [...files.matchAll(/<li>([^<]+)<\/li>/g)].map((f) => decode(f[1])),
         };
       });
       if (teams.length === 0) otherErrors++;

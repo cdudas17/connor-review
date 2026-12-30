@@ -39,6 +39,14 @@ describe('parseDangerComment', () => {
     });
   });
 
+  it('reads teams that list both a GitHub team and reviewers without `@`', () => {
+    const t = `<li><b>Widgets</b><br /><i>GitHub: @Acme/widgets<br />Reviewers: alice-acme, BobAcme<br />Slack: #widgets-eng</i><ul><li>app/models/widget.rb</li></ul></li>`;
+    expect(parseDangerComment(dangerComment([PROTECTED], t))).toEqual({
+      teams: [{ name: 'Widgets', githubTeam: '@Acme/widgets', reviewers: ['@alice-acme', '@BobAcme'], slackChannel: '#widgets-eng', files: ['app/models/widget.rb'] }],
+      otherErrors: 0,
+    });
+  });
+
   it('reads every owning team with its GitHub team, Slack channel and files', () => {
     expect(parseDangerComment(dangerComment([PROTECTED], WIDGETS + BILLING))).toEqual({
       teams: [

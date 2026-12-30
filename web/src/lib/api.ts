@@ -79,7 +79,7 @@ export type WorkJobEvent =
   | { type: 'error'; message: string };
 
 /** A work job as listed by the server (history lives on the stream, not here). */
-/** `githubTeam` for Danger's team format; `reviewers` for its per-reviewer format. */
+/** Danger names a `githubTeam`, `reviewers`, or both. */
 export interface DangerTeam { name: string; githubTeam?: string; reviewers?: string[]; slackChannel: string; files: string[] }
 
 /** Who Danger wants an approval from, for tooltips and request messages. */
